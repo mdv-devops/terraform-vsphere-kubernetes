@@ -1,15 +1,16 @@
-
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
 
-LOG_FILE="$PWD/talos-os-upgrade.log"
+LOG_FILE="$PWD/talos-os-upgrade-${upgrade_phase}.log"
 exec > >(tee "$LOG_FILE") 2>&1
 
 ENDPOINTS="${endpoints}"
 TARGET_VERSION="${talos_version}"
 CONTROL_PLANES="${control_plane_ips}"
 WORKERS="${worker_ips}"
+UPGRADE_PHASE="${upgrade_phase}"
+DETECT_SCRIPT="${detect_script_path}"
 
 SCHEMATIC="376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba"
 INSTALLER_IMAGE="factory.talos.dev/vmware-installer/$SCHEMATIC:$TARGET_VERSION"
@@ -22,12 +23,10 @@ TALOSCONFIG_FILE="$TEMP_DIR/talosconfig"
 KUBECONFIG_FILE="$TEMP_DIR/kubeconfig"
 
 printf '%s' "$TALOSCONFIG_CONTENT" > "$TALOSCONFIG_FILE"
-printf '%s' "$KUBECONFIG_CONTENT" > "$KUBECONFIG_FILE"
 
-chmod 600 "$TALOSCONFIG_FILE" "$KUBECONFIG_FILE"
-unset TALOSCONFIG_CONTENT KUBECONFIG_CONTENT
+chmod 600 "$TALOSCONFIG_FILE"
+unset TALOSCONFIG_CONTENT
 
-# Windows Git Bash compatibility
 if command -v cygpath >/dev/null 2>&1; then
   export TALOSCONFIG="$(cygpath -w "$TALOSCONFIG_FILE")"
   export KUBECONFIG="$(cygpath -w "$KUBECONFIG_FILE")"
@@ -36,7 +35,7 @@ else
   export KUBECONFIG="$KUBECONFIG_FILE"
 fi
 
-for tool in talosctl kubectl sort awk seq; do
+for tool in talosctl kubectl sort awk seq timeout grep paste head; do
   command -v "$tool" >/dev/null || {
     echo "ERROR: $tool not found" >&2
     exit 1
@@ -50,6 +49,27 @@ fi
 
 talos() {
   talosctl --talosconfig "$TALOSCONFIG" "$@"
+}
+
+fetch_kubeconfig() {
+  local node attempt
+  for attempt in 1 2 3; do
+    for node in $CONTROL_PLANES; do
+      echo "Fetching kubeconfig from $node..."
+      if timeout 30s talosctl --talosconfig "$TALOSCONFIG" \
+        --endpoints "$node" --nodes "$node" \
+        kubeconfig "$KUBECONFIG" --force; then
+        chmod 600 "$KUBECONFIG_FILE"
+        return 0
+      fi
+    done
+    if (( attempt < 3 )); then
+      echo "Kubeconfig unavailable; retrying in 10 seconds ($attempt/3)..."
+      sleep 10
+    fi
+  done
+  echo "ERROR: Unable to fetch kubeconfig" >&2
+  return 1
 }
 
 get_endpoints() {
@@ -74,13 +94,12 @@ get_endpoints() {
 get_version() {
   local node="$1" endpoints="$2" output
 
-  output="$(talos --endpoints "$endpoints" --nodes "$node" version)" || return 1
+  output="$(timeout 15s talosctl --talosconfig "$TALOSCONFIG" --endpoints "$endpoints" --nodes "$node" version)" || return 1
 
   printf '%s\n' "$output" |
     awk '/^Server:/{server=1; next} server && /Tag:/{print $2; exit}'
 }
 
-# Wait until Talos API is available, regardless of version
 wait_for_talos_api() {
   local node="$1" endpoints="$2" actual="" attempt
 
@@ -104,7 +123,6 @@ wait_for_talos_api() {
   return 1
 }
 
-# Wait until upgraded node reports target Talos version
 wait_for_talos_version() {
   local node="$1" endpoints="$2" actual="" attempt
 
@@ -137,6 +155,18 @@ check_version_direction() {
   fi
 }
 
+wait_node_ready() {
+  local name="$1" attempt ready
+  for attempt in $(seq 1 60); do
+    ready="$(kubectl --kubeconfig "$KUBECONFIG" --request-timeout=5s get node "$name" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || true)"
+    if [[ "$ready" == True ]]; then return 0; fi
+    echo "Waiting for $name Ready ($attempt/60)..."
+    sleep 10
+  done
+  echo "ERROR: $name did not become Ready" >&2
+  return 1
+}
+
 get_kubernetes_node() {
   local ip="$1"
 
@@ -157,7 +187,7 @@ check_node_ready() {
 
   echo "Waiting for Kubernetes node $name to be Ready..."
 
-  kubectl --kubeconfig "$KUBECONFIG" wait "node/$name" --for=condition=Ready --timeout=10m
+  wait_node_ready "$name"
 }
 
 wait_for_nodes_ready() {
@@ -188,7 +218,7 @@ wait_for_nodes_ready() {
 
     echo "Waiting for node $name to become Ready..."
 
-    kubectl --kubeconfig "$KUBECONFIG" wait "node/$name" --for=condition=Ready --timeout=10m
+    wait_node_ready "$name"
   done
 
   echo "All expected Kubernetes nodes are Ready"
@@ -206,7 +236,6 @@ check_health() {
     fi
   done
 
-  # Single control-plane fallback
   if [[ -z "$health_node" ]]; then
     for node in $CONTROL_PLANES; do
       health_node="$node"
@@ -221,7 +250,10 @@ check_health() {
 
   echo "Checking cluster health..."
 
-  talos --endpoints "$endpoints" --nodes "$health_node" health --wait-timeout 10m
+  local cp_csv worker_csv
+  cp_csv="$(printf '%s\n' $CONTROL_PLANES | paste -sd, -)"
+  worker_csv="$(printf '%s\n' $WORKERS | paste -sd, -)"
+  talos --endpoints "$endpoints" --nodes "$health_node" health --control-plane-nodes "$cp_csv" --worker-nodes "$worker_csv" --wait-timeout 10m
 
   echo "Cluster health: OK"
 }
@@ -249,9 +281,14 @@ upgrade_node() {
 
   echo "Upgrading $node with $INSTALLER_IMAGE..."
 
-  talos --endpoints "$endpoints" --nodes "$node" upgrade --image "$INSTALLER_IMAGE" --wait --timeout 30m
+  if ! talos --endpoints "$endpoints" --nodes "$node" upgrade --image "$INSTALLER_IMAGE" --wait --timeout 30m; then
+    echo "Upgrade RPC failed; checking whether the requested upgrade completed before considering any further action..."
+    wait_for_talos_version "$node" "$endpoints" || {
+      echo "ERROR: Upgrade outcome uncertain; refusing to resend upgrade RPC" >&2
+      return 1
+    }
+  fi
 
-  # Talos API may be unavailable briefly after reboot
   wait_for_talos_version "$node" "$endpoints"
 
   check_node_ready "$node"
@@ -259,6 +296,33 @@ upgrade_node() {
 
   echo "SUCCESS: $node is running $TARGET_VERSION"
 }
+
+source "$DETECT_SCRIPT"
+
+case "$UPGRADE_PHASE" in
+  pre|post) ;;
+  *) echo "ERROR: Invalid upgrade phase: $UPGRADE_PHASE" >&2; exit 1 ;;
+esac
+
+if ! CLUSTER_STATE=$(detect_cluster_state $CONTROL_PLANES); then
+  echo "ERROR: Unable to determine cluster state" >&2
+  exit 1
+fi
+
+echo "Cluster state: $CLUSTER_STATE"
+echo "Upgrade phase: $UPGRADE_PHASE"
+
+if [[ "$UPGRADE_PHASE" == "pre" && "$CLUSTER_STATE" == "NEW" ]]; then
+  echo "SKIP: New cluster, pre-upgrade not required"
+  exit 0
+fi
+
+if [[ "$CLUSTER_STATE" != "INITIALIZED" ]]; then
+  echo "ERROR: Cluster is not initialized" >&2
+  exit 1
+fi
+
+fetch_kubeconfig
 
 echo "=== Talos OS rolling upgrade ==="
 echo "Target: $TARGET_VERSION"
@@ -281,22 +345,22 @@ for node in $CONTROL_PLANES $WORKERS; do
 done
 
 if [[ "$NEEDS_UPGRADE" == "false" ]]; then
+  if [[ "$UPGRADE_PHASE" == post ]]; then
+    wait_for_nodes_ready
+    check_health
+  fi
   echo "SKIP: All nodes already run Talos $TARGET_VERSION"
   exit 0
 fi
 
-# Wait for newly added nodes to join Kubernetes
 wait_for_nodes_ready
 
-# Verify cluster health before rolling upgrade
 check_health
 
-# Upgrade control planes sequentially
 for node in $CONTROL_PLANES; do
   upgrade_node "$node" "control-plane"
 done
 
-# Upgrade workers sequentially
 for node in $WORKERS; do
   upgrade_node "$node" "worker"
 done
