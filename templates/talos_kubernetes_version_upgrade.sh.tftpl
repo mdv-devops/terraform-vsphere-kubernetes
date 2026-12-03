@@ -1,4 +1,3 @@
-
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -13,6 +12,7 @@ TARGET_VERSION="$${TARGET_VERSION#v}"
 
 CONTROL_PLANES="${control_plane_ips}"
 WORKERS="${worker_ips}"
+DETECT_SCRIPT="${detect_script_path}"
 
 TEMP_DIR="$(mktemp -d)"
 chmod 700 "$TEMP_DIR"
@@ -27,13 +27,11 @@ TALOSCONFIG_FILE="$TEMP_DIR/talosconfig"
 KUBECONFIG_FILE="$TEMP_DIR/kubeconfig"
 
 printf '%s' "$TALOSCONFIG_CONTENT" > "$TALOSCONFIG_FILE"
-printf '%s' "$KUBECONFIG_CONTENT" > "$KUBECONFIG_FILE"
 
-chmod 600 "$TALOSCONFIG_FILE" "$KUBECONFIG_FILE"
+chmod 600 "$TALOSCONFIG_FILE"
 
-unset TALOSCONFIG_CONTENT KUBECONFIG_CONTENT
+unset TALOSCONFIG_CONTENT
 
-# Windows Git Bash compatibility
 if command -v cygpath >/dev/null 2>&1; then
   export TALOSCONFIG="$(cygpath -w "$TALOSCONFIG_FILE")"
   export KUBECONFIG="$(cygpath -w "$KUBECONFIG_FILE")"
@@ -42,7 +40,7 @@ else
   export KUBECONFIG="$KUBECONFIG_FILE"
 fi
 
-for tool in talosctl kubectl sed awk tr seq; do
+for tool in talosctl kubectl sed awk tr seq timeout sort grep tail; do
   command -v "$tool" >/dev/null || {
     echo "ERROR: $tool not found" >&2
     exit 1
@@ -88,6 +86,18 @@ wait_for_kubernetes_api() {
   return 1
 }
 
+wait_node_ready() {
+  local name="$1" attempt ready
+  for attempt in $(seq 1 60); do
+    ready="$(kubectl --kubeconfig "$KUBECONFIG" --request-timeout=5s get node "$name" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || true)"
+    if [[ "$ready" == True ]]; then return 0; fi
+    echo "Waiting for $name Ready ($attempt/60)..."
+    sleep 10
+  done
+  echo "ERROR: $name did not become Ready" >&2
+  return 1
+}
+
 get_kubernetes_node() {
   local ip="$1"
 
@@ -106,7 +116,7 @@ wait_for_expected_nodes() {
     name=""
 
     for attempt in $(seq 1 60); do
-      name="$(get_kubernetes_node "$ip")"
+      name="$(get_kubernetes_node "$ip" 2>/dev/null || true)"
 
       if [[ -n "$name" ]]; then
         echo "Registered: $name ($ip)"
@@ -124,12 +134,7 @@ wait_for_expected_nodes() {
 
     echo "Waiting for $name to become Ready..."
 
-    kubectl \
-      --kubeconfig "$KUBECONFIG" \
-      --request-timeout=30s \
-      wait "node/$name" \
-      --for=condition=Ready \
-      --timeout=10m
+    wait_node_ready "$name"
   done
 
   echo "All expected Kubernetes nodes are Ready"
@@ -212,6 +217,38 @@ echo "Workers: $WORKERS"
 # Wait for API and expected nodes
 # --------------------------------------------------
 
+source "$DETECT_SCRIPT"
+if ! CLUSTER_STATE=$(detect_cluster_state $CONTROL_PLANES); then
+  echo "ERROR: Cluster state unknown" >&2
+  exit 1
+fi
+case "$CLUSTER_STATE" in
+  NEW) echo "SKIP: New cluster"; exit 0 ;;
+  INITIALIZED) ;;
+  *) echo "ERROR: Unexpected cluster state" >&2; exit 1 ;;
+esac
+
+FETCHED=false
+for attempt in 1 2 3; do
+  for node in $CONTROL_PLANES; do
+    if timeout 30s talosctl --talosconfig "$TALOSCONFIG" \
+      --endpoints "$node" --nodes "$node" kubeconfig "$KUBECONFIG" --force; then
+      ENDPOINT="$node"
+      FETCHED=true
+      break 2
+    fi
+  done
+  if (( attempt < 3 )); then
+    echo "Kubeconfig unavailable; retrying in 10 seconds ($attempt/3)..."
+    sleep 10
+  fi
+done
+if [[ "$FETCHED" != true ]]; then
+  echo "ERROR: Cannot fetch kubeconfig" >&2
+  exit 1
+fi
+chmod 600 "$KUBECONFIG_FILE"
+
 wait_for_kubernetes_api
 wait_for_expected_nodes
 
@@ -230,6 +267,34 @@ fi
 
 echo "Current Kubernetes version: v$CURRENT_VERSION"
 echo "Target Kubernetes version:  v$TARGET_VERSION"
+
+for version in "$CURRENT_VERSION" "$TARGET_VERSION"; do
+  if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "ERROR: Unsupported Kubernetes version: $version" >&2
+    exit 1
+  fi
+done
+if [[ "$CURRENT_VERSION" != "$TARGET_VERSION" ]] &&
+   [[ "$(printf '%s\n' "$CURRENT_VERSION" "$TARGET_VERSION" | sort -V | tail -n 1)" == "$CURRENT_VERSION" ]]; then
+  echo "ERROR: Kubernetes downgrade is not allowed" >&2
+  exit 1
+fi
+
+for ip in $CONTROL_PLANES $WORKERS; do
+  name="$(get_kubernetes_node "$ip")"
+  [[ -n "$name" ]] || exit 1
+  version="$(kubectl --kubeconfig "$KUBECONFIG" --request-timeout=10s get node "$name" -o jsonpath='{.status.nodeInfo.kubeletVersion}')"
+  version="$${version#v}"
+  if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "ERROR: Unsupported kubelet version: $version" >&2
+    exit 1
+  fi
+  if [[ "$version" != "$TARGET_VERSION" ]] && [[ "$(printf '%s\n' "$version" "$TARGET_VERSION" | sort -V | tail -n 1)" == "$version" ]]; then
+    echo "ERROR: Kubelet downgrade on $name is not allowed" >&2
+    exit 1
+  fi
+done
+
 
 # --------------------------------------------------
 # Check whether reconciliation is required
@@ -266,13 +331,34 @@ check_cluster_health
 
 echo "Starting Kubernetes upgrade..."
 
-talosctl \
-  --talosconfig "$TALOSCONFIG" \
-  --endpoints "$ENDPOINT" \
-  --nodes "$ENDPOINT" \
-  upgrade-k8s \
-  --to "v$TARGET_VERSION" \
-  --manifests-reconcile-timeout 15m
+for attempt in 1 2 3; do
+  attempt_log="$TEMP_DIR/upgrade-attempt-$attempt.log"
+  echo "Kubernetes upgrade attempt $attempt/3"
+  if talosctl --talosconfig "$TALOSCONFIG" --endpoints "$ENDPOINT" --nodes "$ENDPOINT" \
+    upgrade-k8s --to "v$TARGET_VERSION" --manifests-reconcile-timeout 15m 2>&1 | tee "$attempt_log"; then
+    break
+  fi
+
+  # Retry only a positively identified network failure during pre-pull.
+  # Never retry automatically once component mutation has started.
+  if (( attempt == 3 )) ||
+     ! grep -qi 'pre-pulling ' "$attempt_log" ||
+     grep -Eqi '(^|[[:space:]])updating[[:space:]]|x509:|unauthorized|forbidden|authentication failed|permission denied' "$attempt_log" ||
+     ! grep -Ei 'failed to pull|error pulling|error pre-pulling' "$attempt_log" | grep -Eqi 'connection reset by peer|i/o timeout|TLS handshake timeout|temporary failure in name resolution|connection refused|unexpected EOF'; then
+    echo "ERROR: Upgrade failed; automatic retry is not safe or attempts exhausted" >&2
+    exit 1
+  fi
+
+  echo "Transient pre-pull failure; waiting 30 seconds before retry..."
+  sleep 30
+  wait_for_kubernetes_api
+  wait_for_expected_nodes
+  check_cluster_health
+  if [[ "$(get_kubernetes_version)" != "$CURRENT_VERSION" ]]; then
+    echo "ERROR: API version changed during failed attempt; refusing retry" >&2
+    exit 1
+  fi
+done
 
 # --------------------------------------------------
 # Verify upgrade
