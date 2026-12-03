@@ -37,6 +37,10 @@ data "talos_machine_configuration" "this" {
     [
       yamlencode({
         machine = {
+          sysctls = {
+            "net.ipv6.conf.${var.talos_network_interface}.disable_ipv6" = var.ipv6_enabled ? "0" : "1"
+          }
+
           network = {
             interfaces = [
               merge(
