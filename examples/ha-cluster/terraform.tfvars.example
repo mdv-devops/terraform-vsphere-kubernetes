@@ -1,5 +1,6 @@
 # VMware vSphere
 vsphere_user          = "administrator@vsphere.local"
+vsphere_password      = "adminPassword"
 vsphere_server        = "vcenter.example.local"
 vsphere_datacenter    = "datacenter"
 vsphere_datastore     = "datastore"
