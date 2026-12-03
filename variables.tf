@@ -15,6 +15,7 @@ variable "vsphere_resource_pool" {
 variable "vsphere_folder" {
   type = string
 }
+
 #=============== Cluster ===============
 
 variable "kubernetes_version" {
@@ -139,5 +140,30 @@ variable "metrics_server_replicas" {
   validation {
     condition     = var.metrics_server_replicas >= 1
     error_message = "Metrics Server replicas must be at least 1."
+  }
+}
+
+#=============== Talos CCM ===============
+
+variable "talos_ccm_enabled" {
+  description = "Enable Talos Cloud Controller Manager for kubelet CSR approval"
+  type        = bool
+  default     = false
+}
+
+variable "talos_ccm_helm_version" {
+  description = "Talos CCM Helm chart version"
+  type        = string
+  default     = "0.5.8"
+}
+
+variable "talos_ccm_replicas" {
+  description = "Number of Talos CCM replicas"
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.talos_ccm_replicas >= 1 && floor(var.talos_ccm_replicas) == var.talos_ccm_replicas
+    error_message = "Talos CCM replicas must be a positive integer."
   }
 }
