@@ -30,7 +30,7 @@ data "talos_machine_configuration" "this" {
   cluster_endpoint   = var.cluster_endpoint
   machine_type       = each.value.role
   talos_version      = talos_machine_secrets.this.talos_version
-  kubernetes_version = terraform_data.kubernetes_bootstrap_version.output
+  kubernetes_version = var.kubernetes_version
   machine_secrets    = talos_machine_secrets.this.machine_secrets
 
   config_patches = concat(
@@ -83,6 +83,8 @@ data "talos_machine_configuration" "this" {
       })
     ],
 
+    module.talos_ccm.kubelet_config_patches,
+
     each.value.role == "controlplane" ? concat(
       [
         yamlencode({
@@ -104,7 +106,7 @@ data "talos_machine_configuration" "this" {
           backendPort = var.flannel_backend_port
         })
       ],
-
+      module.talos_ccm.config_patches,
       module.metrics_server.config_patches
     ) : []
   )
