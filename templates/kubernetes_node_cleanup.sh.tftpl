@@ -22,10 +22,34 @@ unset KUBECONFIG_CONTENT TALOSCONFIG_CONTENT
 
 echo "=== Kubernetes Node Cleanup ==="
 
-kubectl --kubeconfig "$KUBECONFIG" cluster-info >/dev/null
+wait_for_kubernetes_api() {
+  local timeout=600
+  local interval=10
+  local deadline=$((SECONDS + timeout))
+  local response
 
-# Collect etcd membership.
-ETCD_MEMBERS="$(talosctl --talosconfig "$TALOSCONFIG" --endpoints "$TALOS_ENDPOINT" --nodes "$TALOS_ENDPOINT" etcd members)"
+  echo "Waiting for Kubernetes API..."
+
+  while (( SECONDS < deadline )); do
+    if response="$(kubectl --kubeconfig "$KUBECONFIG" get nodes --request-timeout=5s 2>&1)"; then
+      echo "Kubernetes API is accessible"
+      return 0
+    fi
+
+    echo "Kubernetes API is not accessible:"
+    echo "$response"
+    echo "Retrying in $interval seconds..."
+
+    sleep "$interval"
+  done
+
+  echo "ERROR: Kubernetes API timeout after $timeout seconds" >&2
+  return 1
+}
+
+wait_for_kubernetes_api
+
+ETCD_MEMBERS="$(timeout 30s talosctl --talosconfig "$TALOSCONFIG" --endpoints "$TALOS_ENDPOINT" --nodes "$TALOS_ENDPOINT" etcd members)"
 
 kubectl --kubeconfig "$KUBECONFIG" get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' |
 while read -r name ip ready; do
@@ -39,24 +63,38 @@ while read -r name ip ready; do
     fi
   done
 
-  # Fail closed for unexpected healthy nodes.
-  if [[ "$ready" != "False" && "$ready" != "Unknown" ]]; then
-    echo "ERROR: Unexpected node $name ($ip) is not confirmed NotReady" >&2
-    exit 1
-  fi
+  deadline=$((SECONDS + 300))
+  while [[ "$ready" != "False" && "$ready" != "Unknown" ]]; do
+    if (( SECONDS >= deadline )); then
+      echo "ERROR: Unexpected node $name ($ip) is not confirmed NotReady after 300 seconds" >&2
+      exit 1
+    fi
+    echo "WAIT: $name ($ip) Ready=$ready"
+    sleep 5
+    node_json="$(kubectl --kubeconfig "$KUBECONFIG" get node "$name" --ignore-not-found -o json --request-timeout=10s)"
+    if [[ -z "$node_json" ]]; then
+      echo "SKIP: $name already removed"
+      continue 2
+    fi
+    printf '%s' "$node_json" | jq -e --arg ip "$ip" 'any(.status.addresses[]; .type == "InternalIP" and .address == $ip)' >/dev/null
+    ready="$(printf '%s' "$node_json" | jq -r '.status.conditions[] | select(.type == "Ready") | .status')"
+  done
 
-  # Do not delete a node still listed in etcd.
+  ETCD_MEMBERS="$(timeout 30s talosctl --talosconfig "$TALOSCONFIG" --endpoints "$TALOS_ENDPOINT" --nodes "$TALOS_ENDPOINT" etcd members)"
+
   if printf '%s\n' "$ETCD_MEMBERS" | grep -Fq "https://$ip:2380"; then
     echo "ERROR: $name ($ip) is still an etcd member" >&2
     exit 1
   fi
 
-  # A responsive Talos API means the node may still be active.
-  if talosctl --talosconfig "$TALOSCONFIG" --endpoints "$TALOS_ENDPOINT" --nodes "$ip" version >/dev/null 2>&1; then
+  if timeout 30s talosctl --talosconfig "$TALOSCONFIG" --endpoints "$TALOS_ENDPOINT" --nodes "$ip" version >/dev/null 2>&1; then
     echo "ERROR: Talos API still responds on $ip" >&2
     exit 1
   fi
 
+  node_json="$(kubectl --kubeconfig "$KUBECONFIG" get node "$name" --ignore-not-found -o json --request-timeout=10s)"
+  if [[ -z "$node_json" ]]; then continue; fi
+  printf '%s' "$node_json" | jq -e --arg ip "$ip" 'any(.status.addresses[]; .type == "InternalIP" and .address == $ip) and any(.status.conditions[]; .type == "Ready" and (.status == "False" or .status == "Unknown"))' >/dev/null
   echo "DELETE: $name ($ip)"
   kubectl --kubeconfig "$KUBECONFIG" delete node "$name" --ignore-not-found=true --wait=true --timeout=2m
 done
