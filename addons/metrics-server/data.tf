@@ -11,6 +11,11 @@ data "helm_template" "this" {
     yamlencode({
       replicas = var.replicas
     }),
-    yamlencode(var.helm_values)
+    yamlencode(var.helm_values),
+    yamlencode({
+      args = var.kubelet_insecure_tls ? [
+        "--kubelet-insecure-tls"
+      ] : []
+    })
   ]
 }

@@ -45,24 +45,28 @@ variable "chart" {
   default     = "metrics-server"
 }
 
+variable "kubelet_insecure_tls" {
+  description = "Disable kubelet serving certificate verification"
+  type        = bool
+  default     = true
+}
 variable "helm_values" {
   description = "Additional Metrics Server Helm values"
   type        = any
   default = {
-    args = [
-      "--kubelet-insecure-tls"
-    ]
-
     affinity = {
       podAntiAffinity = {
-        requiredDuringSchedulingIgnoredDuringExecution = [
+        preferredDuringSchedulingIgnoredDuringExecution = [
           {
-            labelSelector = {
-              matchLabels = {
-                "app.kubernetes.io/name" = "metrics-server"
+            weight = 100
+            podAffinityTerm = {
+              labelSelector = {
+                matchLabels = {
+                  "app.kubernetes.io/name" = "metrics-server"
+                }
               }
+              topologyKey = "kubernetes.io/hostname"
             }
-            topologyKey = "kubernetes.io/hostname"
           }
         ]
       }
