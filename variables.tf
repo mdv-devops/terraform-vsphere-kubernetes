@@ -111,6 +111,25 @@ variable "flannel_backend_port" {
     error_message = "Flannel backend port must be between 1 and 65535."
   }
 }
+variable "ipv6_enabled" {
+  description = "Enable IPv6 networking on Talos nodes."
+  type        = bool
+  default     = true
+}
+
+#=============== Delete cluster ===============
+
+variable "node_drain_delete_emptydir_data_guard" {
+  description = "Protect pods using emptyDir volumes from eviction during node drain. Disable to allow deletion of emptyDir data."
+  type        = bool
+  default     = true
+}
+variable "cluster_destroy_guard" {
+  description = "Enable cluster destruction safeguards."
+  type        = bool
+  default     = true
+}
+
 #=============== Cluster Upgrade ===============
 
 variable "bash_interpreter" {
