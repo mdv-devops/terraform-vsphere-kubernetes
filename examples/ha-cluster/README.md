@@ -6,10 +6,12 @@ The example defines **3 control-plane nodes and 3 worker nodes**, with a Kuberne
 
 ## Prerequisites
 
-- Terraform >= 1.6
+- Terraform >= 1.16.0 (tested with Terraform 1.17.2)
 - VMware vSphere with an existing Talos VM template
 - Available datastore, network, resource pool and VM folder
-- `talosctl`, `kubectl` and Bash
+- `talosctl`, `kubectl`, `jq` and Bash
+- GNU-compatible utilities, including `timeout`, `base64`, `tee`, `paste` and `sort`
+- OpenSSL for optional kubelet certificate verification
 - Network connectivity to the cluster nodes and Kubernetes API VIP
 - Sufficient control-plane capacity to preserve etcd quorum during maintenance
 
@@ -17,14 +19,14 @@ The example defines **3 control-plane nodes and 3 worker nodes**, with a Kuberne
 
 Node definitions are configured in `main.tf`.
 
-|         Node          |   IP address  | CPU |   RAM   | Disk  |
-|-----------------------|---------------|----:|--------:|------:|
-| talos-control-plane-1 | 192.168.43.10 |  2  | 4096 MB | 40 GB |
-| talos-control-plane-2 | 192.168.43.11 |  2  | 4096 MB | 40 GB |
-| talos-control-plane-3 | 192.168.43.12 |  2  | 4096 MB | 40 GB |
-| talos-worker-1        | 192.168.43.13 |  4  | 4096 MB | 40 GB |
-| talos-worker-2        | 192.168.43.14 |  4  | 4096 MB | 40 GB |
-| talos-worker-3        | 192.168.43.15 |  4  | 4096 MB | 40 GB |
+| Node | IP address | CPU | RAM | Disk  |
+|---|---|---:|---:|---:|
+| talos-control-plane-1 | 192.168.43.10 | 2 | 4096 MB | 40 GB |
+| talos-control-plane-2 | 192.168.43.11 | 2 | 4096 MB | 40 GB |
+| talos-control-plane-3 | 192.168.43.12 | 2 | 4096 MB | 40 GB |
+| talos-worker-1        | 192.168.43.13 | 4 | 4096 MB | 40 GB |
+| talos-worker-2        | 192.168.43.14 | 4 | 4096 MB | 40 GB |
+| talos-worker-3        | 192.168.43.15 | 4 | 4096 MB | 40 GB |
 
 CPU Hot Add and Memory Hot Add are enabled for both nodepools.
 
@@ -84,6 +86,7 @@ Review the proposed VM, nodepool and lifecycle changes before approving the oper
 Export the generated configurations:
 
 ```bash
+umask 077
 terraform output -raw kubeconfig > kubeconfig
 terraform output -raw talosconfig > talosconfig
 ```
@@ -106,11 +109,100 @@ Verify Talos cluster health using control-plane Talos API endpoints:
 
 ```bash
 talosctl --talosconfig talosconfig --nodes 192.168.43.10 version
-talosctl --talosconfig talosconfig --endpoints 192.168.43.10,192.168.43.11,192.168.43.12 --nodes 192.168.43.10 health
+talosctl --endpoints 192.168.43.10,192.168.43.11,192.168.43.12 --nodes 192.168.43.10 health --control-plane-nodes 192.168.43.10,192.168.43.11,192.168.43.12 --worker-nodes 192.168.43.13,192.168.43.14,192.168.43.15 --wait-timeout 2m
 talosctl --talosconfig talosconfig --endpoints 192.168.43.10 --nodes 192.168.43.10 etcd members
 ```
 
+Adjust the explicit control-plane and worker IP lists after scaling. This avoids relying on potentially stale Talos discovery membership.
+
 The Kubernetes API VIP (`192.168.43.20`) is intended for Kubernetes API access. Use real control-plane addresses as Talos API endpoints.
+
+## Kubernetes addons
+
+The HA cluster example enables Talos CCM and Metrics Server with two replicas of each addon.
+
+Both addons are deployed through Talos inline manifests and use preferred pod anti-affinity.
+
+### Talos CCM
+
+Talos CCM automatically approves kubelet serving certificate signing requests using the `node-csr-approval` controller.
+
+Verify the deployment:
+
+```bash
+kubectl -n kube-system get pods -l app.kubernetes.io/name=talos-cloud-controller-manager -o wide
+```
+
+Inspect certificate signing requests:
+
+```bash
+kubectl get csr
+```
+
+Kubelet serving CSRs should reach the `Approved,Issued` state.
+
+Check leader election:
+
+```bash
+kubectl -n kube-system get lease cloud-controller-manager-talos
+```
+
+Inspect controller logs:
+
+```bash
+kubectl -n kube-system logs -l app.kubernetes.io/name=talos-cloud-controller-manager --prefix=true --tail=100
+```
+
+### Metrics Server
+
+Verify the deployment and metrics API:
+
+```bash
+kubectl -n kube-system get pods -l app.kubernetes.io/name=metrics-server -o wide
+kubectl get apiservice v1beta1.metrics.k8s.io
+kubectl top nodes
+kubectl top pods -A
+```
+
+Inspect Metrics Server arguments:
+
+```bash
+kubectl -n kube-system get deployment metrics-server -o jsonpath='{.spec.template.spec.containers[0].args}'
+```
+
+When Talos CCM is enabled, the arguments should not include `--kubelet-insecure-tls`.
+
+### Kubelet TLS verification
+
+Extract the Kubernetes CA certificate from the current kubeconfig:
+
+```bash
+kubectl config view --raw --minify --flatten -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > kubernetes-ca.crt
+```
+
+Verify kubelet serving certificates across all six nodes:
+
+```bash
+for ip in 192.168.43.{10..15}; do echo "=== $ip ==="; openssl s_client -connect "$ip:10250" -CAfile kubernetes-ca.crt -verify_ip "$ip" -verify_return_error </dev/null 2>&1 | grep -Ei 'verification|verify return code|verify error'; done
+```
+
+Expected result for every node:
+
+```text
+Verification: OK
+Verify return code: 0 (ok)
+```
+
+### Certificate verification after scaling
+
+After adding a new worker node, verify that:
+
+- The node joins the cluster and becomes Ready.
+- Its kubelet serving CSR is automatically approved and issued.
+- Its serving certificate is trusted by the Kubernetes CA.
+- Metrics Server collects metrics from the new node.
+
+No manual CSR approval or machine configuration patching should be required.
 
 ## Cluster scaling
 
@@ -127,9 +219,18 @@ New VMs are provisioned from the Talos template and receive their machine config
 
 ### Scale-in
 
-Removing node definitions triggers the configured Talos node reset and VM removal workflow. The module's scale-in behavior has been tested for individual control-plane nodes and for individual and multiple workers.
+Removing node definitions triggers the Terraform-managed decommission workflow before VM removal:
 
-**Important:** Before reducing the control-plane count, ensure that the remaining nodes can maintain etcd quorum. Review the Terraform plan carefully, especially when removing multiple nodes or combining scaling with other changes.
+1. Serialize decommission operations using a local filesystem lock. Worker decommission hooks complete before control-plane hooks.
+2. Validate node identity and relevant cluster state, then cordon and drain the node.
+3. For control-plane nodes, verify etcd membership and quorum, record expected surviving members in a VM UUID-specific journal, gracefully leave etcd and verify the survivors.
+4. Shut down decommissioned nodes and remove their VMs through Terraform.
+5. Wait for stale Kubernetes node objects to become NotReady or Unknown, verify identity and absence from etcd, and remove them only when the Talos API check no longer succeeds.
+6. Verify the remaining cluster health using the desired node IP lists.
+
+Drain respects PodDisruptionBudgets and does not force eviction or delete `emptyDir` data. If drain is blocked, resolve the workload constraints before retrying. The workflow stops when safety checks fail. A failed operation may leave a node cordoned or partially decommissioned; inspect its state and logs before retrying or restoring the original topology.
+
+**Important:** The last etcd member is protected from removal. A two-member etcd cluster requires both members for quorum and tolerates no member failure; a single-member cluster has no redundancy. Prefer three control-plane nodes for HA. Review the plan before scaling. Combined scaling and version upgrades have not been validated as a single operation.
 
 ## Talos OS upgrades
 
@@ -142,7 +243,9 @@ terraform apply
 
 The module performs Talos OS rolling reconciliation: it detects node versions, checks cluster health, upgrades control-plane nodes sequentially, then upgrades workers. Nodes already at the target version are skipped. It waits for Talos API availability and Kubernetes node readiness as part of the workflow.
 
-Talos OS downgrades are not supported by the automated workflow.
+If an upgrade command fails, the workflow waits for the node to report the target Talos version, then checks readiness and health. It does not blindly reissue an upgrade command whose outcome is uncertain. If recovery cannot be verified, Terraform stops and retains the diagnostic log.
+
+This recovery logic is implemented but has not yet been validated against a real network failure. Talos OS downgrades are not supported by the automated workflow.
 
 ## Kubernetes upgrades
 
@@ -155,24 +258,36 @@ terraform apply
 
 The module uses `talosctl upgrade-k8s` to reconcile the cluster with the requested Kubernetes version, including after scale-out when newly created nodes may start with an older version.
 
-Talos OS reconciliation runs before Kubernetes reconciliation when both are required. Confirm version compatibility and cluster health before upgrading.
+Talos OS reconciliation runs before Kubernetes reconciliation when both are required. The lifecycle also reconciles manifests when configured versions or relevant manifest inputs change and verifies cluster health. Confirm version compatibility and cluster health before upgrading.
+
+The Kubernetes upgrade script allows up to three attempts for recognized transient network failures during image pre-pull, with a 30-second delay between attempts. Before retrying, it checks the API version, node readiness and cluster health. Retry eligibility depends on the Talos CLI log format; failures indicating component updates, authentication or certificate errors, or unrecognized errors stop the workflow. Both upgrade scripts use bounded kubeconfig retrieval attempts and polling for readiness.
+
+Automatic network retry has not yet been validated with an actual network failure. A previous combined upgrade completed successfully after a fresh Terraform plan and apply following a pre-pull connection reset. A brief Kubernetes API VIP interruption was also observed during that upgrade; uninterrupted API availability is not guaranteed.
 
 ## Tested scenarios
 
 The following operations have been tested in the laboratory vSphere environment:
 
-|             Scenario             | Status |
-|----------------------------------|--------|
-| Initial HA cluster deployment    | Tested |
-| Add one node                     | Tested |
-| Add multiple nodes               | Tested |
-| Remove one control-plane node    | Tested |
-| Remove one worker node           | Tested |
-| Remove multiple worker nodes     | Tested |
-| Talos OS upgrade                 | Tested |
-| Kubernetes upgrade               | Tested |
+| Scenario | Status |
+|---|---|
+| Initial HA cluster deployment (3+3) | Passed |
+| Scale-out from 1+2 to 3+3 | Passed |
+| Scale-in from 3+3 to 2+2 | Passed |
+| Scale-in from 2+2 to 1+2 | Passed with recovery |
+| Scale-in from 3+3 to 1+2 in one apply | Passed |
+| Sequential etcd member removal and decommission locking | Passed |
+| Talos OS rolling upgrade | Passed |
+| Kubernetes rolling upgrade | Passed |
+| Combined Talos v1.14.5 → v1.14.6 and Kubernetes v1.36.5 → v1.37.0 upgrade | Passed |
+| Idempotency after scaling and upgrades | Passed |
+| Sensitive store credential rotation and destroy-time access | Passed |
+| In-place migration of six decommission resources to sensitive store | Passed |
+| Real node decommission using sensitive store | Pending validation |
+| Automatic Kubernetes network retry and Talos upgrade recovery | Pending validation |
+| Updated lifecycle log cleanup | Pending validation |
+| Full cluster destruction with current lifecycle | Pending implementation |
 
-These results validate the core lifecycle workflows in the test environment; they do not replace failure-recovery and production-readiness testing.
+These results cover earlier lifecycle revisions and individual changes; the complete updated workflow still requires end-to-end validation. They do not establish production readiness.
 
 ## Useful commands
 
@@ -207,7 +322,7 @@ kubectl get pods -A -o wide
 kubectl get pods -n kube-system -o wide
 kubectl describe node talos-control-plane-1
 kubectl version
-kubectl get --raw='/readyz?verbose'
+MSYS2_ARG_CONV_EXCL='*' kubectl get --raw='/readyz?verbose'
 ```
 
 `kubectl top` requires Metrics Server to be available.
@@ -218,7 +333,7 @@ Inspect Talos versions, health, membership, services, logs and networking:
 
 ```bash
 talosctl --nodes 192.168.43.10 version
-talosctl --endpoints 192.168.43.10,192.168.43.11,192.168.43.12 --nodes 192.168.43.10 health
+talosctl --endpoints 192.168.43.10,192.168.43.11,192.168.43.12 --nodes 192.168.43.10 health --control-plane-nodes 192.168.43.10,192.168.43.11,192.168.43.12 --worker-nodes 192.168.43.13,192.168.43.14,192.168.43.15 --wait-timeout 2m
 talosctl --nodes 192.168.43.10 get members
 talosctl --nodes 192.168.43.10 get machineconfig
 talosctl --nodes 192.168.43.10 services
@@ -266,7 +381,7 @@ Check Kubernetes versions and node readiness:
 ```bash
 kubectl get nodes -o custom-columns=NAME:.metadata.name,VERSION:.status.nodeInfo.kubeletVersion,READY:.status.conditions[?(@.type=="Ready")].status
 kubectl get pods -n kube-system -o wide
-talosctl --nodes 192.168.43.10 health
+talosctl --endpoints 192.168.43.10,192.168.43.11,192.168.43.12 --nodes 192.168.43.10 health --control-plane-nodes 192.168.43.10,192.168.43.11,192.168.43.12 --worker-nodes 192.168.43.13,192.168.43.14,192.168.43.15 --wait-timeout 2m
 ```
 
 ### Troubleshooting
@@ -289,21 +404,21 @@ talosctl --nodes 192.168.43.12 services
 
 ### Destroy the cluster
 
-Review the destruction plan before removing infrastructure:
+Full cluster destruction is currently under development. The current decommission workflow protects the last etcd member and cannot reliably distinguish full destruction from ordinary scale-in.
 
-```bash
-terraform plan -destroy
-terraform destroy
-```
-
-**Warning:** Destroying the cluster is destructive. Back up important data and review all planned resource removals first.
+**Do not run `terraform destroy` against the current lifecycle implementation.** It may partially decommission the cluster before stopping. Full destruction instructions will be added after the workflow has been implemented and validated.
 
 ## Important notes
 
 - The example uses static IPv4 addresses.
 - The Kubernetes API VIP must be unused and reachable on the selected network.
 - Do not commit `terraform.tfvars`, `terraform.tfstate`, kubeconfig or talosconfig.
-- Store Terraform state securely; generated credentials and VM configuration may contain secrets.
+- Store Terraform state, saved plans and historical state backups securely. Generated credentials and VM configuration may contain secrets.
+- Decommission credentials use Terraform sensitive store to suppress normal CLI display; this does not encrypt state or prevent access through raw JSON output.
+- Do not commit saved plans, `.terraform/`, lifecycle logs, decommission journals or local variable-file backups.
+- Successful lifecycle operations are intended to print and remove their logs; failed operations retain diagnostic logs. Updated log cleanup still requires integration testing.
+- Decommission journals are tied to VM UUIDs and retained for recovery. Automatic cleanup of obsolete journals is not yet implemented.
+- Decommission locking is local to the execution filesystem. Do not run concurrent lifecycle operations from separate working directories or hosts.
 - VM CPU and memory changes may require a restart.
 - Maintain etcd quorum when scaling control-plane nodes down.
 - Use backups and a tested recovery procedure before disruptive upgrades.
