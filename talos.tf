@@ -16,12 +16,11 @@ resource "talos_machine_configuration_apply" "this" {
   client_configuration        = talos_machine_secrets.this.client_configuration
   machine_configuration_input = data.talos_machine_configuration.this[each.key].machine_configuration
   apply_mode                  = var.talos_machine_configuration_apply_mode
-  on_destroy = {
-    reset    = true
-    graceful = true
-    reboot   = false
-  }
-  depends_on = [vsphere_virtual_machine.this]
+
+  depends_on = [
+    vsphere_virtual_machine.this,
+    terraform_data.upgrade_kubernetes
+  ]
 }
 
 resource "talos_machine_bootstrap" "this" {

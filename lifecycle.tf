@@ -1,53 +1,6 @@
-resource "terraform_data" "upgrade_kubernetes" {
-  triggers_replace = [
-    var.kubernetes_version,
-    {
-      for name, node in local.nodes :
-      name => split("/", node.ip_address)[0]
-    }
-  ]
-
-  provisioner "local-exec" {
-    interpreter = [var.bash_interpreter, "-c"]
-
-    command = templatefile("${path.module}/templates/talos_kubernetes_version_upgrade.sh.tftpl", {
-      endpoint           = local.bootstrap_node
-      kubernetes_version = trimprefix(var.kubernetes_version, "v")
-      control_plane_ips  = join(" ", [for node in values(local.control_plane_nodes) : split("/", node.ip_address)[0]])
-      worker_ips         = join(" ", [for node in values(local.worker_nodes) : split("/", node.ip_address)[0]])
-    })
-
-    environment = {
-      TALOSCONFIG_CONTENT = data.talos_client_configuration.this.talos_config
-      KUBECONFIG_CONTENT  = talos_cluster_kubeconfig.this.kubeconfig_raw
-    }
-
-    quiet = true
-  }
-
-  depends_on = [
-    talos_machine_configuration_apply.this,
-    talos_machine_bootstrap.this,
-    talos_cluster_kubeconfig.this,
-    terraform_data.upgrade_talos
-  ]
-
-  provisioner "local-exec" {
-    interpreter = [var.bash_interpreter, "-c"]
-    command     = "if [ -f kubernetes-upgrade.log ]; then cat kubernetes-upgrade.log && rm -f kubernetes-upgrade.log; fi"
-  }
-}
-
-resource "terraform_data" "kubernetes_bootstrap_version" {
-  input = var.kubernetes_version
-
-  lifecycle {
-    ignore_changes = [input]
-  }
-}
-
 resource "terraform_data" "upgrade_talos" {
   triggers_replace = [
+    "lifecycle-v2",
     var.talos_version,
     {
       for name, node in local.nodes :
@@ -58,31 +11,87 @@ resource "terraform_data" "upgrade_talos" {
   provisioner "local-exec" {
     interpreter = [var.bash_interpreter, "-c"]
 
-    command = templatefile("${path.module}/templates/talos_os_version_upgrade.sh.tftpl", {
-      endpoints         = join(",", [for node in values(local.control_plane_nodes) : split("/", node.ip_address)[0]])
-      talos_version     = var.talos_version
-      control_plane_ips = join(" ", [for node in values(local.control_plane_nodes) : split("/", node.ip_address)[0]])
-      worker_ips        = join(" ", [for node in values(local.worker_nodes) : split("/", node.ip_address)[0]])
-    })
+    command = <<-EOT
+      set -euo pipefail
+      umask 077
+      script_file=$(mktemp)
+      trap 'rm -f "$script_file"' EXIT
+      printf '%s' "$LIFECYCLE_SCRIPT_B64" | base64 -d > "$script_file"
+      unset LIFECYCLE_SCRIPT_B64
+      bash -n "$script_file"
+      bash "$script_file"
+    EOT
 
     environment = {
+      LIFECYCLE_SCRIPT_B64 = base64encode(templatefile("${path.module}/templates/talos_os_version_upgrade.sh.tftpl", {
+        endpoints          = join(",", [for node in values(local.control_plane_nodes) : split("/", node.ip_address)[0]])
+        talos_version      = var.talos_version
+        control_plane_ips  = join(" ", [for node in values(local.control_plane_nodes) : split("/", node.ip_address)[0]])
+        detect_script_path = abspath("${path.module}/scripts/detect_cluster_state.sh")
+        upgrade_phase      = "pre"
+        worker_ips         = join(" ", [for node in values(local.worker_nodes) : split("/", node.ip_address)[0]])
+      }))
       TALOSCONFIG_CONTENT = data.talos_client_configuration.this.talos_config
-      KUBECONFIG_CONTENT  = talos_cluster_kubeconfig.this.kubeconfig_raw
     }
 
     quiet = true
   }
 
   depends_on = [
-    talos_machine_configuration_apply.this,
-    talos_machine_bootstrap.this,
-    talos_cluster_kubeconfig.this,
-    terraform_data.kubernetes_node_cleanup
+    vsphere_virtual_machine.this
   ]
 
   provisioner "local-exec" {
     interpreter = [var.bash_interpreter, "-c"]
-    command     = "if [ -f talos-os-upgrade.log ]; then cat talos-os-upgrade.log && rm -f talos-os-upgrade.log; fi"
+    command     = "if [ -f talos-os-upgrade-pre.log ]; then cat talos-os-upgrade-pre.log && rm -f talos-os-upgrade-pre.log; fi"
+  }
+}
+
+resource "terraform_data" "upgrade_kubernetes" {
+  triggers_replace = [
+    "lifecycle-v2",
+    var.kubernetes_version,
+    {
+      for name, node in local.nodes :
+      name => split("/", node.ip_address)[0]
+    }
+  ]
+
+  provisioner "local-exec" {
+    interpreter = [var.bash_interpreter, "-c"]
+
+    command = <<-EOT
+      set -euo pipefail
+      umask 077
+      script_file=$(mktemp)
+      trap 'rm -f "$script_file"' EXIT
+      printf '%s' "$LIFECYCLE_SCRIPT_B64" | base64 -d > "$script_file"
+      unset LIFECYCLE_SCRIPT_B64
+      bash -n "$script_file"
+      bash "$script_file"
+    EOT
+
+    environment = {
+      LIFECYCLE_SCRIPT_B64 = base64encode(templatefile("${path.module}/templates/talos_kubernetes_version_upgrade.sh.tftpl", {
+        endpoint           = local.bootstrap_node
+        kubernetes_version = trimprefix(var.kubernetes_version, "v")
+        control_plane_ips  = join(" ", [for node in values(local.control_plane_nodes) : split("/", node.ip_address)[0]])
+        detect_script_path = abspath("${path.module}/scripts/detect_cluster_state.sh")
+        worker_ips         = join(" ", [for node in values(local.worker_nodes) : split("/", node.ip_address)[0]])
+      }))
+      TALOSCONFIG_CONTENT = data.talos_client_configuration.this.talos_config
+    }
+
+    quiet = true
+  }
+
+  depends_on = [
+    terraform_data.upgrade_talos
+  ]
+
+  provisioner "local-exec" {
+    interpreter = [var.bash_interpreter, "-c"]
+    command     = "if [ -f kubernetes-upgrade.log ]; then cat kubernetes-upgrade.log && rm -f kubernetes-upgrade.log; fi"
   }
 }
 
@@ -97,12 +106,22 @@ resource "terraform_data" "kubernetes_node_cleanup" {
   provisioner "local-exec" {
     interpreter = [var.bash_interpreter, "-c"]
 
-    command = templatefile("${path.module}/templates/kubernetes_node_cleanup.sh.tftpl", {
-      expected_nodes = join(" ", [for node in values(local.nodes) : split("/", node.ip_address)[0]])
-      endpoint       = local.bootstrap_node
-    })
+    command = <<-EOT
+      set -euo pipefail
+      umask 077
+      script_file=$(mktemp)
+      trap 'rm -f "$script_file"' EXIT
+      printf '%s' "$LIFECYCLE_SCRIPT_B64" | base64 -d > "$script_file"
+      unset LIFECYCLE_SCRIPT_B64
+      bash -n "$script_file"
+      bash "$script_file"
+    EOT
 
     environment = {
+      LIFECYCLE_SCRIPT_B64 = base64encode(templatefile("${path.module}/templates/kubernetes_node_cleanup.sh.tftpl", {
+        expected_nodes = join(" ", [for node in values(local.nodes) : split("/", node.ip_address)[0]])
+        endpoint       = local.bootstrap_node
+      }))
       TALOSCONFIG_CONTENT = data.talos_client_configuration.this.talos_config
       KUBECONFIG_CONTENT  = talos_cluster_kubeconfig.this.kubeconfig_raw
     }
@@ -118,5 +137,241 @@ resource "terraform_data" "kubernetes_node_cleanup" {
   provisioner "local-exec" {
     interpreter = [var.bash_interpreter, "-c"]
     command     = "if [ -f kubernetes-node-cleanup.log ]; then cat kubernetes-node-cleanup.log && rm -f kubernetes-node-cleanup.log; fi"
+  }
+}
+
+
+resource "terraform_data" "upgrade_talos_post" {
+  triggers_replace = [
+    "lifecycle-v2",
+    var.talos_version,
+    {
+      for name, node in local.nodes :
+      name => split("/", node.ip_address)[0]
+    }
+  ]
+
+  provisioner "local-exec" {
+    interpreter = [var.bash_interpreter, "-c"]
+
+    command = <<-EOT
+      set -euo pipefail
+      umask 077
+      script_file=$(mktemp)
+      trap 'rm -f "$script_file"' EXIT
+      printf '%s' "$LIFECYCLE_SCRIPT_B64" | base64 -d > "$script_file"
+      unset LIFECYCLE_SCRIPT_B64
+      bash -n "$script_file"
+      bash "$script_file"
+    EOT
+
+    environment = {
+      LIFECYCLE_SCRIPT_B64 = base64encode(templatefile("${path.module}/templates/talos_os_version_upgrade.sh.tftpl", {
+        endpoints          = join(",", [for node in values(local.control_plane_nodes) : split("/", node.ip_address)[0]])
+        talos_version      = var.talos_version
+        control_plane_ips  = join(" ", [for node in values(local.control_plane_nodes) : split("/", node.ip_address)[0]])
+        detect_script_path = abspath("${path.module}/scripts/detect_cluster_state.sh")
+        upgrade_phase      = "post"
+        worker_ips         = join(" ", [for node in values(local.worker_nodes) : split("/", node.ip_address)[0]])
+      }))
+      TALOSCONFIG_CONTENT = data.talos_client_configuration.this.talos_config
+    }
+
+    quiet = true
+  }
+
+  depends_on = [
+    terraform_data.kubernetes_node_cleanup
+  ]
+
+  provisioner "local-exec" {
+    interpreter = [var.bash_interpreter, "-c"]
+    command     = "if [ -f talos-os-upgrade-post.log ]; then cat talos-os-upgrade-post.log && rm -f talos-os-upgrade-post.log; fi"
+  }
+}
+
+resource "terraform_data" "sync_manifests" {
+  triggers_replace = [
+    var.kubernetes_version,
+    var.talos_version,
+
+    nonsensitive(sha256(jsonencode({
+      ccm     = module.talos_ccm.config_patches
+      kubelet = module.talos_ccm.kubelet_config_patches
+      metrics = module.metrics_server.config_patches
+      flannel = var.flannel_backend_port
+    })))
+  ]
+
+  provisioner "local-exec" {
+    interpreter = [var.bash_interpreter, "-c"]
+    command     = <<-EOT
+      set -euo pipefail
+      umask 077
+      script_file=$(mktemp)
+      trap 'rm -f "$script_file"' EXIT
+      printf '%s' "$LIFECYCLE_SCRIPT_B64" | base64 -d > "$script_file"
+      unset LIFECYCLE_SCRIPT_B64
+      bash -n "$script_file"
+      bash "$script_file"
+    EOT
+
+    environment = {
+      LIFECYCLE_SCRIPT_B64 = base64encode(templatefile("${path.module}/templates/talos_sync_manifests.sh.tftpl", {
+        endpoint           = local.bootstrap_node
+        kubernetes_version = trimprefix(var.kubernetes_version, "v")
+        expected_nodes     = join(" ", keys(local.nodes))
+        control_plane_ips  = join(",", [for node in values(local.control_plane_nodes) : split("/", node.ip_address)[0]])
+        worker_ips         = join(",", [for node in values(local.worker_nodes) : split("/", node.ip_address)[0]])
+      }))
+      TALOSCONFIG_CONTENT = data.talos_client_configuration.this.talos_config
+      KUBECONFIG_CONTENT  = talos_cluster_kubeconfig.this.kubeconfig_raw
+    }
+    quiet = true
+  }
+
+  depends_on = [terraform_data.upgrade_talos_post, talos_machine_configuration_apply.this]
+  provisioner "local-exec" {
+    interpreter = [var.bash_interpreter, "-c"]
+
+    command = "if [ -f talos-sync-manifests.log ]; then cat talos-sync-manifests.log && rm -f talos-sync-manifests.log; fi"
+  }
+}
+
+resource "terraform_data" "control_plane_decommission" {
+  for_each = local.control_plane_nodes
+
+  input = {
+    name             = each.key
+    vm_id            = vsphere_virtual_machine.this[each.key].id
+    cluster_name     = var.cluster_name
+    bash_interpreter = var.bash_interpreter
+
+    script = base64encode(replace(templatefile(
+      "${path.module}/templates/node_decommission.sh.tftpl",
+      {
+        vm_id        = vsphere_virtual_machine.this[each.key].id
+        node_name    = each.key
+        node_ip      = split("/", each.value.ip_address)[0]
+        node_role    = "controlplane"
+        cluster_name = var.cluster_name
+
+        control_plane_ips = join(" ", [
+          for node in values(local.control_plane_nodes) :
+          split("/", node.ip_address)[0]
+        ])
+      }
+    ), "\r\n", "\n"))
+  }
+
+  store {
+    input = {
+      talosconfig = data.talos_client_configuration.this.talos_config
+      kubeconfig  = talos_cluster_kubeconfig.this.kubeconfig_raw
+    }
+
+    sensitive = true
+    replace   = false
+  }
+
+  provisioner "local-exec" {
+    when        = destroy
+    interpreter = [self.input.bash_interpreter, "-c"]
+
+    command = <<-EOT
+      set -euo pipefail
+      umask 077
+      script_file=$(mktemp)
+      trap 'rm -f "$script_file"' EXIT
+      printf '%s' "$LIFECYCLE_SCRIPT_B64" | base64 -d > "$script_file"
+      unset LIFECYCLE_SCRIPT_B64
+      bash -n "$script_file"
+      bash "$script_file"
+    EOT
+
+    environment = {
+      LIFECYCLE_SCRIPT_B64 = self.input.script
+      TALOSCONFIG_CONTENT  = self.store.sensitive_output.talosconfig
+      KUBECONFIG_CONTENT   = self.store.sensitive_output.kubeconfig
+    }
+
+    quiet = true
+  }
+  provisioner "local-exec" {
+    when        = destroy
+    interpreter = [self.input.bash_interpreter, "-c"]
+
+    command = "if [ -f 'decommission-${self.input.name}.log' ]; then cat 'decommission-${self.input.name}.log' && rm -f 'decommission-${self.input.name}.log'; fi"
+  }
+}
+
+resource "terraform_data" "worker_decommission" {
+  for_each = local.worker_nodes
+
+  input = {
+    name             = each.key
+    vm_id            = vsphere_virtual_machine.this[each.key].id
+    cluster_name     = var.cluster_name
+    bash_interpreter = var.bash_interpreter
+
+    script = base64encode(replace(templatefile(
+      "${path.module}/templates/node_decommission.sh.tftpl",
+      {
+        vm_id        = vsphere_virtual_machine.this[each.key].id
+        node_name    = each.key
+        node_ip      = split("/", each.value.ip_address)[0]
+        node_role    = "worker"
+        cluster_name = var.cluster_name
+
+        control_plane_ips = join(" ", [
+          for node in values(local.control_plane_nodes) :
+          split("/", node.ip_address)[0]
+        ])
+      }
+    ), "\r\n", "\n"))
+  }
+
+  store {
+    input = {
+      talosconfig = data.talos_client_configuration.this.talos_config
+      kubeconfig  = talos_cluster_kubeconfig.this.kubeconfig_raw
+    }
+
+    sensitive = true
+    replace   = false
+  }
+
+  depends_on = [
+    terraform_data.control_plane_decommission
+  ]
+
+  provisioner "local-exec" {
+    when        = destroy
+    interpreter = [self.input.bash_interpreter, "-c"]
+
+    command = <<-EOT
+      set -euo pipefail
+      umask 077
+      script_file=$(mktemp)
+      trap 'rm -f "$script_file"' EXIT
+      printf '%s' "$LIFECYCLE_SCRIPT_B64" | base64 -d > "$script_file"
+      unset LIFECYCLE_SCRIPT_B64
+      bash -n "$script_file"
+      bash "$script_file"
+    EOT
+
+    environment = {
+      LIFECYCLE_SCRIPT_B64 = self.input.script
+      TALOSCONFIG_CONTENT  = self.store.sensitive_output.talosconfig
+      KUBECONFIG_CONTENT   = self.store.sensitive_output.kubeconfig
+    }
+
+    quiet = true
+  }
+  provisioner "local-exec" {
+    when        = destroy
+    interpreter = [self.input.bash_interpreter, "-c"]
+
+    command = "if [ -f 'decommission-${self.input.name}.log' ]; then cat 'decommission-${self.input.name}.log' && rm -f 'decommission-${self.input.name}.log'; fi"
   }
 }

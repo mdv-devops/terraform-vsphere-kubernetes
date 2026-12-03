@@ -1,0 +1,224 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+NODE_NAME="${node_name}"
+VM_ID="${vm_id}"
+NODE_IP="${node_ip}"
+NODE_ROLE="${node_role}"
+CLUSTER_NAME="${cluster_name}"
+CONTROL_PLANE_IPS="${control_plane_ips}"
+LOCK_DIR="$PWD/.terraform/decommission-$CLUSTER_NAME.lock"
+LOCK_TIMEOUT=1800
+LOCK_INTERVAL=2
+LOG_FILE="$PWD/decommission-$NODE_NAME.log"
+TEE_PID=""
+TEMP_DIR=""
+LOCK_ACQUIRED=false
+log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] [$NODE_NAME] $*"; }
+cleanup() {
+    local rc=$?
+    trap - EXIT
+    if [[ -n "$TEMP_DIR" ]]; then rm -rf "$TEMP_DIR" || rc=1; fi
+    if [[ "$LOCK_ACQUIRED" == true ]]; then log "Decommission lock releasing"; fi
+    if [[ -n "$TEE_PID" ]]; then
+        exec 1>&3 2>&4 3>&- 4>&-
+        wait "$TEE_PID" || rc=1
+    fi
+    if [[ "$LOCK_ACQUIRED" == true ]]; then
+        rmdir "$LOCK_DIR" || rc=1
+    fi
+    exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+mkdir -p "$(dirname "$LOCK_DIR")"
+log "Waiting for decommission lock"
+START_TIME=$SECONDS
+until mkdir "$LOCK_DIR" 2>/dev/null; do
+    if (( SECONDS - START_TIME >= LOCK_TIMEOUT )); then log "ERROR: Lock acquisition timeout"; exit 1; fi
+    sleep "$LOCK_INTERVAL"
+done
+LOCK_ACQUIRED=true
+exec 3>&1 4>&2
+exec > >(tee -a "$LOG_FILE") 2>&1
+TEE_PID=$!
+log "Lock acquired"
+log "DECOMMISSION START"
+TEMP_DIR="$(mktemp -d)"
+printf '%s' "$TALOSCONFIG_CONTENT" > "$TEMP_DIR/talosconfig"
+printf '%s' "$KUBECONFIG_CONTENT" > "$TEMP_DIR/kubeconfig"
+chmod 600 "$TEMP_DIR/talosconfig" "$TEMP_DIR/kubeconfig"
+export TALOSCONFIG="$TEMP_DIR/talosconfig"
+export KUBECONFIG="$TEMP_DIR/kubeconfig"
+unset TALOSCONFIG_CONTENT KUBECONFIG_CONTENT
+log "Node name: $NODE_NAME"
+log "Node IP: $NODE_IP"
+log "Node role: $NODE_ROLE"
+log "Control Plane candidates: $CONTROL_PLANE_IPS"
+find_talos_endpoint() {
+    local ip
+    for ip in $CONTROL_PLANE_IPS; do
+        if timeout 15s talosctl --talosconfig "$TALOSCONFIG" --endpoints "$ip" --nodes "$ip" etcd members >/dev/null 2>&1; then
+            printf '%s\n' "$ip"
+            return 0
+        fi
+    done
+    return 1
+}
+get_etcd_members() {
+    local endpoint="$1" output
+    output="$(timeout 30s talosctl --talosconfig "$TALOSCONFIG" --endpoints "$endpoint" --nodes "$endpoint" etcd members)" || return 1
+    printf '%s\n' "$output" | awk '
+        NR == 1 {if ($1 != "NODE" || $2 != "ID" || $3 != "HOSTNAME" || $4 != "PEER" || $5 != "URLS" || $6 != "CLIENT" || $7 != "URLS" || $8 != "LEARNER" || NF != 8) exit 1; next}
+        NF == 0 {next}
+        NF != 6 {exit 1}
+        $2 !~ /^[0-9a-fA-F]+$/ {exit 1}
+        $4 !~ /^https:\/\/[0-9.]+:2380$/ {exit 1}
+        $6 != "false" && $6 != "true" {exit 1}
+        {
+            ip=$4; sub(/^https:\/\//,"",ip); sub(/:2380$/,"",ip)
+            if (split(ip, octets, /\./) != 4) exit 1
+            for (i=1;i<=4;i++) if (octets[i] !~ /^[0-9]+$/ || octets[i]+0 > 255) exit 1
+            if (ids[$2]++ || names[$3]++ || ips[ip]++) exit 1
+            print $2, $3, ip, $6
+            count++
+        }
+        END {if (count == 0) exit 1}
+    '
+}
+check_etcd_health() {
+    local ip="$1" output
+    output="$(timeout 30s talosctl --talosconfig "$TALOSCONFIG" --endpoints "$ip" --nodes "$ip" service etcd)" || return 1
+    printf '%s\n' "$output" | awk -v ip="$ip" '
+        $1 == "NODE" {nodes++; if ($2 == ip) node=1}
+        $1 == "ID" && $2 == "etcd" {service=1}
+        $1 == "STATE" && $2 == "Running" {running=1}
+        $1 == "HEALTH" && $2 == "OK" {healthy=1}
+        END {if (!(nodes == 1 && node && service && running && healthy)) exit 1}
+    '
+}
+check_etcd_before_leave() {
+    local members member_id member_name member_ip learner
+    local voters=0 healthy_voters=0 target_count=0 quorum remaining_voters remaining_quorum
+    log "Checking etcd membership"
+    if ! members="$(get_etcd_members "$TALOS_ENDPOINT")"; then log "ERROR: Failed to retrieve or parse etcd membership"; return 1; fi
+    TARGET_MEMBER_ID=""
+    while read -r member_id member_name member_ip learner; do
+        log "Etcd member: $member_id $member_name $member_ip learner=$learner"
+        if [[ "$learner" != false ]]; then log "ERROR: Etcd contains a learner"; return 1; fi
+        voters=$((voters + 1))
+        if [[ "$member_name" == "$NODE_NAME" || "$member_ip" == "$NODE_IP" ]]; then
+            if [[ "$member_name" != "$NODE_NAME" || "$member_ip" != "$NODE_IP" ]]; then log "ERROR: Etcd member identity mismatch"; return 1; fi
+            TARGET_MEMBER_ID="$member_id"
+            target_count=$((target_count + 1))
+        fi
+        log "Checking etcd health on $member_ip"
+        if check_etcd_health "$member_ip"; then
+            healthy_voters=$((healthy_voters + 1))
+            log "Etcd health on $member_ip: OK"
+        else
+            log "ERROR: Etcd is unhealthy on $member_ip"
+            return 1
+        fi
+    done <<< "$members"
+    if (( target_count != 1 )); then log "ERROR: Target etcd member not uniquely identified"; return 1; fi
+    quorum=$((voters / 2 + 1))
+    log "Current voters: $voters"
+    log "Healthy voters: $healthy_voters"
+    log "Current quorum: $quorum"
+    log "Target member ID: $TARGET_MEMBER_ID"
+    if (( healthy_voters < quorum )); then log "ERROR: Current quorum is unavailable"; return 1; fi
+    if (( voters <= 1 )); then log "ERROR: Last etcd member requires special handling"; return 1; fi
+    remaining_voters=$((voters - 1))
+    remaining_quorum=$((remaining_voters / 2 + 1))
+    log "Remaining voters: $remaining_voters"
+    log "Required quorum after leave: $remaining_quorum"
+    if (( healthy_voters - 1 < remaining_quorum )); then log "ERROR: Quorum would be lost after leave"; return 1; fi
+    EXPECTED_MEMBERS="$(printf '%s\n' "$members" | awk -v id="$TARGET_MEMBER_ID" '$1 != id' | sort)"
+    log "Etcd pre-leave checks passed"
+}
+fail() { log "ERROR: $*"; exit 1; }
+JOURNAL="$PWD/.terraform/decommission-$CLUSTER_NAME-$NODE_NAME-$NODE_IP-$VM_ID.members"
+verify_survivors() {
+    local expected="$1" endpoint actual id name ip learner
+    while read -r id name ip learner; do
+        [[ -n "$id" && "$learner" == false && "$ip" != "$NODE_IP" ]] || return 1
+        actual="$(get_etcd_members "$ip")" || return 1
+        actual="$(printf '%s\n' "$actual" | sort)"
+        [[ "$actual" == "$expected" ]] || return 1
+        check_etcd_health "$ip" || return 1
+    done <<< "$expected"
+    kubectl --kubeconfig "$KUBECONFIG" get nodes --request-timeout=10s >/dev/null || return 1
+}
+wait_for_survivors() {
+    local deadline=$((SECONDS + 180))
+    until verify_survivors "$EXPECTED_MEMBERS"; do
+        (( SECONDS < deadline )) || fail "Surviving etcd membership or health not confirmed"
+        sleep 5
+    done
+    log "Remaining etcd membership and health verified"
+}
+if ! TALOS_ENDPOINT="$(find_talos_endpoint)"; then fail "No accessible etcd endpoint found"; fi
+log "Selected Talos endpoint: $TALOS_ENDPOINT"
+case "$NODE_ROLE" in controlplane|worker) ;; *) fail "Unknown node role" ;; esac
+log "Checking Kubernetes API"
+kubectl --kubeconfig "$KUBECONFIG" get nodes --request-timeout=10s
+
+RESUME=false
+if [[ "$NODE_ROLE" == controlplane && -f "$JOURNAL" ]]; then
+    EXPECTED_MEMBERS="$(cat "$JOURNAL")"
+    [[ -n "$EXPECTED_MEMBERS" ]] || fail "Empty recovery journal"
+    if verify_survivors "$EXPECTED_MEMBERS"; then
+        RESUME=true
+        log "Previous etcd leave verified from recovery journal"
+    else
+        check_etcd_before_leave
+        [[ "$EXPECTED_MEMBERS" == "$(cat "$JOURNAL")" ]] || fail "Membership differs from recovery journal"
+    fi
+fi
+log "Checking target node identity"
+    kubectl --kubeconfig "$KUBECONFIG" get node "$NODE_NAME" -o json --request-timeout=10s | jq -e --arg ip "$NODE_IP" --arg role "$NODE_ROLE" 'any(.status.addresses[]; .type == "InternalIP" and .address == $ip) and ((.metadata.labels | has("node-role.kubernetes.io/control-plane")) == ($role == "controlplane"))' >/dev/null || fail "Kubernetes node identity mismatch"
+    if [[ "$NODE_ROLE" == controlplane && "$RESUME" == false ]]; then check_etcd_before_leave; fi
+    log "Cordoning node"
+    kubectl --kubeconfig "$KUBECONFIG" cordon "$NODE_NAME" --request-timeout=30s
+    log "Draining node"
+    kubectl --kubeconfig "$KUBECONFIG" drain "$NODE_NAME" --ignore-daemonsets --timeout=5m
+    log "Node successfully drained"
+if [[ "$RESUME" == false ]]; then
+    if [[ "$NODE_ROLE" == controlplane ]]; then
+        check_etcd_before_leave
+        if [[ -f "$JOURNAL" ]]; then
+            [[ "$EXPECTED_MEMBERS" == "$(cat "$JOURNAL")" ]] || fail "Membership changed since previous attempt"
+        else
+            printf '%s\n' "$EXPECTED_MEMBERS" > "$JOURNAL.tmp"
+            mv "$JOURNAL.tmp" "$JOURNAL"
+        fi
+        log "Leaving etcd: $TARGET_MEMBER_ID"
+        if ! timeout 90s talosctl --talosconfig "$TALOSCONFIG" --endpoints "$NODE_IP" --nodes "$NODE_IP" etcd leave; then
+            log "Leave RPC failed or timed out; checking actual membership"
+        fi
+        wait_for_survivors
+    fi
+fi
+if [[ "$NODE_ROLE" == controlplane ]]; then
+    TALOS_ENDPOINT="$(printf '%s\n' "$EXPECTED_MEMBERS" | awk 'NR == 1 {print $3}')"
+fi
+log "Shutting down node"
+shutdown_confirmed=false
+for attempt in 1 2 3; do
+    if output="$(timeout 330s talosctl --talosconfig "$TALOSCONFIG" --endpoints "$TALOS_ENDPOINT" --nodes "$NODE_IP" shutdown --force --wait=true --timeout=5m 2>&1)"; then
+        printf '%s\n' "$output"
+        shutdown_confirmed=true
+        break
+    fi
+    printf '%s\n' "$output"
+    if [[ "$output" != *"certificate has expired or is not yet valid"* || "$output" != *"is before"* || "$output" != *"error getting server version"* ]]; then break; fi
+    log "Temporary TLS validity error before shutdown; attempt $attempt/3"
+    sleep 5
+done
+[[ "$shutdown_confirmed" == true ]] || fail "Shutdown not confirmed; inspect VM power state in vCenter before retrying"
+log "Talos shutdown command completed"
+if [[ "$NODE_ROLE" == controlplane ]]; then wait_for_survivors; fi
+log "DECOMMISSION FINISHED"
