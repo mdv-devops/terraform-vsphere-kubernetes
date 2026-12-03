@@ -23,6 +23,16 @@ module "kubernetes" {
   ntp_servers         = var.ntp_servers
   bootstrap_node_name = var.bootstrap_node_name
 
+  # Talos CCM
+  talos_ccm_enabled      = var.talos_ccm_enabled
+  talos_ccm_helm_version = var.talos_ccm_helm_version
+  talos_ccm_replicas     = var.talos_ccm_replicas
+
+  # Metrics Server
+  metrics_server_enabled      = var.metrics_server_enabled
+  metrics_server_helm_version = var.metrics_server_helm_version
+  metrics_server_replicas     = var.metrics_server_replicas
+
   control_plane_nodepools = [{
     name                   = "talos"
     cpu_hot_add_enabled    = true
@@ -30,7 +40,7 @@ module "kubernetes" {
 
     nodes = {
       "control-plane-1" = {
-        cpu        = 2
+        cpu        = 3
         memory_mb  = 4096
         disk_gb    = 40
         ip_address = "192.168.43.10/24"
@@ -84,6 +94,14 @@ module "kubernetes" {
         ip_address = "192.168.43.15/24"
         gateway    = "192.168.43.2"
         dns        = ["192.168.55.10"]
+        # },
+        # "worker-4" = {
+        #   cpu        = 4
+        #   memory_mb  = 4096
+        #   disk_gb    = 40
+        #   ip_address = "192.168.43.16/24"
+        #   gateway    = "192.168.43.2"
+        #   dns        = ["192.168.55.10"]
       }
     }
   }]

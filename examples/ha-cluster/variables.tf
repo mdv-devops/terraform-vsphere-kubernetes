@@ -66,3 +66,43 @@ variable "bootstrap_node_name" {
   type    = string
   default = ""
 }
+
+#=============== Talos CCM ===============
+
+variable "talos_ccm_enabled" {
+  description = "Enable Talos CCM for kubelet CSR approval"
+  type        = bool
+  default     = true
+}
+
+variable "talos_ccm_helm_version" {
+  description = "Talos CCM Helm chart version"
+  type        = string
+  default     = "0.5.8"
+}
+
+variable "talos_ccm_replicas" {
+  description = "Number of Talos CCM replicas"
+  type        = number
+  default     = 2
+}
+
+#=============== Metrics Server ===============
+
+variable "metrics_server_enabled" {
+  description = "Enable Metrics Server"
+  type        = bool
+  default     = true
+}
+
+variable "metrics_server_helm_version" {
+  description = "Metrics Server Helm chart version"
+  type        = string
+  default     = "3.14.0"
+}
+
+variable "metrics_server_replicas" {
+  description = "Number of Metrics Server replicas"
+  type        = number
+  default     = 2
+}

@@ -15,6 +15,16 @@ talos_version       = "v1.14.6"
 kubernetes_version  = "v1.37.0"
 bootstrap_node_name = "talos-control-plane-1"
 
+# Talos CCM
+talos_ccm_enabled      = true
+talos_ccm_helm_version = "0.5.8"
+talos_ccm_replicas     = 2
+
+# Metrics Server
+metrics_server_enabled      = true
+metrics_server_helm_version = "3.14.0"
+metrics_server_replicas     = 2
+
 # NTP
 ntp_servers = [
   "192.168.43.2"
