@@ -56,6 +56,43 @@ variable "kubernetes_version" {
   type    = string
   default = ""
 }
+variable "control_plane_nodepools" {
+  description = "Control plane node pools configuration."
+
+  type = list(object({
+    name                   = string
+    cpu_hot_add_enabled    = optional(bool, true)
+    memory_hot_add_enabled = optional(bool, true)
+
+    nodes = map(object({
+      cpu        = number
+      memory_mb  = number
+      disk_gb    = number
+      ip_address = string
+      gateway    = string
+      dns        = list(string)
+    }))
+  }))
+}
+
+variable "worker_nodepools" {
+  description = "Worker node pools configuration."
+
+  type = list(object({
+    name                   = string
+    cpu_hot_add_enabled    = optional(bool, true)
+    memory_hot_add_enabled = optional(bool, true)
+
+    nodes = map(object({
+      cpu        = number
+      memory_mb  = number
+      disk_gb    = number
+      ip_address = string
+      gateway    = string
+      dns        = list(string)
+    }))
+  }))
+}
 variable "ntp_servers" {
   type = list(string)
   default = [
@@ -66,7 +103,22 @@ variable "bootstrap_node_name" {
   type    = string
   default = ""
 }
-
+variable "ipv6_enabled" {
+  description = "Enable IPv6 networking on Talos nodes."
+  type        = bool
+  default     = true
+}
+#============ Delete cluster ============
+variable "node_drain_delete_emptydir_data_guard" {
+  description = "Protect pods using emptyDir volumes from eviction during node drain. Disable to allow deletion of emptyDir data."
+  type        = bool
+  default     = true
+}
+variable "cluster_destroy_guard" {
+  description = "Enable cluster destruction safeguards."
+  type        = bool
+  default     = true
+}
 #=============== Talos CCM ===============
 
 variable "talos_ccm_enabled" {

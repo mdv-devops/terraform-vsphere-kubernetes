@@ -250,11 +250,13 @@ resource "terraform_data" "control_plane_decommission" {
     script = base64encode(replace(templatefile(
       "${path.module}/templates/node_decommission.sh.tftpl",
       {
-        vm_id        = vsphere_virtual_machine.this[each.key].id
-        node_name    = each.key
-        node_ip      = split("/", each.value.ip_address)[0]
-        node_role    = "controlplane"
-        cluster_name = var.cluster_name
+        cluster_destroy_guard                 = var.cluster_destroy_guard
+        node_drain_delete_emptydir_data_guard = var.node_drain_delete_emptydir_data_guard
+        vm_id                                 = vsphere_virtual_machine.this[each.key].id
+        node_name                             = each.key
+        node_ip                               = split("/", each.value.ip_address)[0]
+        node_role                             = "controlplane"
+        cluster_name                          = var.cluster_name
 
         control_plane_ips = join(" ", [
           for node in values(local.control_plane_nodes) :
@@ -317,11 +319,13 @@ resource "terraform_data" "worker_decommission" {
     script = base64encode(replace(templatefile(
       "${path.module}/templates/node_decommission.sh.tftpl",
       {
-        vm_id        = vsphere_virtual_machine.this[each.key].id
-        node_name    = each.key
-        node_ip      = split("/", each.value.ip_address)[0]
-        node_role    = "worker"
-        cluster_name = var.cluster_name
+        cluster_destroy_guard                 = var.cluster_destroy_guard
+        node_drain_delete_emptydir_data_guard = var.node_drain_delete_emptydir_data_guard
+        vm_id                                 = vsphere_virtual_machine.this[each.key].id
+        node_name                             = each.key
+        node_ip                               = split("/", each.value.ip_address)[0]
+        node_role                             = "worker"
+        cluster_name                          = var.cluster_name
 
         control_plane_ips = join(" ", [
           for node in values(local.control_plane_nodes) :
