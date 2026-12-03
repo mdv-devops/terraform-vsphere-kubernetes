@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+LOG_FILE="$PWD/talos-sync-manifests.log"
+exec > >(tee "$LOG_FILE") 2>&1
+
+ENDPOINT="${endpoint}"
+TARGET_VERSION="${kubernetes_version}"
+TARGET_VERSION="$${TARGET_VERSION#v}"
+EXPECTED_NODES="${expected_nodes}"
+CONTROL_PLANE_IPS="${control_plane_ips}"
+WORKER_IPS="${worker_ips}"
+
+TEMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TEMP_DIR"' EXIT
+
+printf '%s' "$TALOSCONFIG_CONTENT" > "$TEMP_DIR/talosconfig"
+printf '%s' "$KUBECONFIG_CONTENT" > "$TEMP_DIR/kubeconfig"
+
+unset TALOSCONFIG_CONTENT KUBECONFIG_CONTENT
+
+chmod 600 "$TEMP_DIR/talosconfig" "$TEMP_DIR/kubeconfig"
+
+if command -v cygpath >/dev/null 2>&1; then
+  export TALOSCONFIG="$(cygpath -w "$TEMP_DIR/talosconfig")"
+  export KUBECONFIG="$(cygpath -w "$TEMP_DIR/kubeconfig")"
+else
+  export TALOSCONFIG="$TEMP_DIR/talosconfig"
+  export KUBECONFIG="$TEMP_DIR/kubeconfig"
+fi
+
+for tool in talosctl kubectl jq; do
+  command -v "$tool" >/dev/null || {
+    echo "ERROR: $tool not found" >&2
+    exit 1
+  }
+done
+
+check_version() {
+  local current
+  local nodes_json
+  local node
+  local version
+
+  if ! current="$(kubectl --request-timeout=15s version -o json | jq -er '.serverVersion.gitVersion')"; then
+    echo "Kubernetes API is not accessible"
+    return 1
+  fi
+
+  if [[ "$current" != "v$TARGET_VERSION" ]]; then
+    echo "API server version mismatch: expected v$TARGET_VERSION, found $current"
+    return 1
+  fi
+
+  if ! nodes_json="$(kubectl --request-timeout=15s get nodes -o json)"; then
+    echo "Cannot retrieve Kubernetes nodes"
+    return 1
+  fi
+
+  for node in $EXPECTED_NODES; do
+    version="$(printf '%s' "$nodes_json" | jq -r --arg node "$node" '.items[] | select(.metadata.name == $node) | .status.nodeInfo.kubeletVersion // empty')"
+
+    if [[ -z "$version" ]]; then
+      echo "WAIT: Node $node is not registered"
+      return 1
+    fi
+
+    if [[ "$version" != "v$TARGET_VERSION" ]]; then
+      echo "WAIT: $node runs $version, expected v$TARGET_VERSION"
+      return 1
+    fi
+  done
+
+  if ! printf '%s' "$nodes_json" | jq -e --arg version "v$TARGET_VERSION" 'all(.items[]; .status.nodeInfo.kubeletVersion == $version)' >/dev/null; then
+    echo "WAIT: Unexpected kubelet version detected"
+    return 1
+  fi
+
+  echo "SUCCESS: All expected nodes run Kubernetes v$TARGET_VERSION"
+  return 0
+}
+
+wait_for_version() {
+  local timeout=600
+  local interval=10
+  local deadline=$((SECONDS + timeout))
+
+  echo "Waiting for Kubernetes nodes..."
+  echo "Expected nodes: $EXPECTED_NODES"
+  echo "Target version: v$TARGET_VERSION"
+
+  while (( SECONDS < deadline )); do
+    if check_version; then
+      return 0
+    fi
+
+    echo "Retrying in $interval seconds..."
+    sleep "$interval"
+  done
+
+  echo "ERROR: Kubernetes version check timeout after $timeout seconds" >&2
+  return 1
+}
+
+check_health() {
+  talosctl --endpoints "$CONTROL_PLANE_IPS" --nodes "$ENDPOINT" health --control-plane-nodes "$CONTROL_PLANE_IPS" --worker-nodes "$WORKER_IPS" --wait-timeout 10m
+}
+
+echo "=== Sync Kubernetes manifests at v$TARGET_VERSION ==="
+
+wait_for_version
+check_health
+
+if ! talosctl --endpoints "$ENDPOINT" --nodes "$ENDPOINT" upgrade-k8s \
+    --to "v$TARGET_VERSION" --with-docs=false --with-examples=false \
+    --manifests-reconcile-timeout 15m > "$TEMP_DIR/reconcile.log" 2>&1; then
+  echo "ERROR: Manifest reconciliation failed; output suppressed to protect secrets" >&2
+  exit 1
+fi
+
+wait_for_version
+check_health
+
+echo "SUCCESS: Kubernetes manifest reconciliation completed"
