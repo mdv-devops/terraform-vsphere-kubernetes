@@ -16,6 +16,104 @@ talos_version       = "v1.14.6"
 kubernetes_version  = "v1.37.0"
 bootstrap_node_name = "talos-control-plane-1"
 
+# Enable or disable IPv6 on the primary network interface.
+# Set to false for IPv4-only environments where IPv6
+# connectivity is unavailable or not required.
+# IPv6 remains enabled on loopback and internal interfaces.
+# This setting does not configure Kubernetes dual-stack networking.
+
+ipv6_enabled = true
+
+# =============================================================================
+# Control Plane Node Pools
+# =============================================================================
+
+control_plane_nodepools = [{
+  name                   = "talos"
+  cpu_hot_add_enabled    = true
+  memory_hot_add_enabled = true
+
+  nodes = {
+    "control-plane-1" = {
+      cpu        = 3
+      memory_mb  = 4096
+      disk_gb    = 40
+      ip_address = "static_ip/24"
+      gateway    = "gateway_ip"
+      dns        = ["dns_ip"]
+    },
+    "control-plane-2" = {
+      cpu        = 2
+      memory_mb  = 4096
+      disk_gb    = 40
+      ip_address = "static_ip/24"
+      gateway    = "gateway_ip"
+      dns        = ["dns_ip"]
+    },
+    "control-plane-3" = {
+      cpu        = 2
+      memory_mb  = 4096
+      disk_gb    = 40
+      ip_address = "static_ip/24"
+      gateway    = "gateway_ip"
+      dns        = ["dns_ip"]
+    }
+  }
+}]
+
+# =============================================================================
+# Worker Node Pools
+# =============================================================================
+
+worker_nodepools = [{
+  name                   = "talos"
+  cpu_hot_add_enabled    = true
+  memory_hot_add_enabled = true
+
+  nodes = {
+    "worker-1" = {
+      cpu        = 4
+      memory_mb  = 4096
+      disk_gb    = 40
+      ip_address = "static_ip/24"
+      gateway    = "gateway_ip"
+      dns        = ["dns_ip"]
+    },
+    "worker-2" = {
+      cpu        = 4
+      memory_mb  = 4096
+      disk_gb    = 40
+      ip_address = "static_ip/24"
+      gateway    = "gateway_ip"
+      dns        = ["dns_ip"]
+    },
+    "worker-3" = {
+      cpu        = 4
+      memory_mb  = 4096
+      disk_gb    = 40
+      ip_address = "static_ip/24"
+      gateway    = "gateway_ip"
+      dns        = ["dns_ip"]
+    }
+  }
+}]
+
+# Cluster lifecycle safety guards.
+
+# Protect the cluster from accidental full destruction.
+# Set to false only before intentional full cluster destruction.
+# Apply the change before running terraform destroy.
+
+cluster_destroy_guard                 = true
+
+# Protect emptyDir data during node drain.
+# Set to false to allow eviction of pods using emptyDir volumes.
+# WARNING: Local emptyDir data will be permanently lost.
+# PodDisruptionBudget protection remains enabled.
+# Apply the change before scaling down the cluster.
+
+node_drain_delete_emptydir_data_guard = true
+
 # Talos CCM
 talos_ccm_enabled      = true
 talos_ccm_helm_version = "0.5.8"

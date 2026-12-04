@@ -4,6 +4,11 @@ umask 077
 
 NODE_NAME="${node_name}"
 VM_ID="${vm_id}"
+CLUSTER_DESTROY_GUARD="${cluster_destroy_guard}"
+NODE_DRAIN_DELETE_EMPTYDIR_DATA_GUARD="${node_drain_delete_emptydir_data_guard}"
+LAST_MEMBER=false
+case "$CLUSTER_DESTROY_GUARD" in true|false) ;; *) exit 1 ;; esac
+case "$NODE_DRAIN_DELETE_EMPTYDIR_DATA_GUARD" in true|false) ;; *) exit 1 ;; esac
 NODE_IP="${node_ip}"
 NODE_ROLE="${node_role}"
 CLUSTER_NAME="${cluster_name}"
@@ -12,40 +17,71 @@ LOCK_DIR="$PWD/.terraform/decommission-$CLUSTER_NAME.lock"
 LOCK_TIMEOUT=1800
 LOCK_INTERVAL=2
 LOG_FILE="$PWD/decommission-$NODE_NAME.log"
-TEE_PID=""
 TEMP_DIR=""
 LOCK_ACQUIRED=false
+LOCK_TOKEN="$(date +%s)-$$-$RANDOM-$RANDOM"
+LOCK_HOST="$(hostname)"
+OWNER_FILE="$LOCK_DIR/owner"
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] [$NODE_NAME] $*"; }
 cleanup() {
     local rc=$?
     trap - EXIT
     if [[ -n "$TEMP_DIR" ]]; then rm -rf "$TEMP_DIR" || rc=1; fi
-    if [[ "$LOCK_ACQUIRED" == true ]]; then log "Decommission lock releasing"; fi
-    if [[ -n "$TEE_PID" ]]; then
-        exec 1>&3 2>&4 3>&- 4>&-
-        wait "$TEE_PID" || rc=1
-    fi
     if [[ "$LOCK_ACQUIRED" == true ]]; then
-        rmdir "$LOCK_DIR" || rc=1
+        if [[ -f "$OWNER_FILE" ]] && grep -Fxq "token=$LOCK_TOKEN" "$OWNER_FILE"; then
+            log "Decommission lock releasing"
+            if ! rm -f "$OWNER_FILE" || ! rmdir "$LOCK_DIR"; then
+                log "ERROR: Failed to release lock; manual inspection required"
+                rc=1
+            fi
+        else
+            log "ERROR: Lock ownership not confirmed; leaving lock untouched"
+            rc=1
+        fi
     fi
     exit "$rc"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+exec >> "$LOG_FILE" 2>&1
+log "DECOMMISSION START"
 mkdir -p "$(dirname "$LOCK_DIR")"
-log "Waiting for decommission lock"
+log "Waiting for decommission lock: $LOCK_DIR"
 START_TIME=$SECONDS
-until mkdir "$LOCK_DIR" 2>/dev/null; do
-    if (( SECONDS - START_TIME >= LOCK_TIMEOUT )); then log "ERROR: Lock acquisition timeout"; exit 1; fi
+NEXT_REPORT=0
+while ! mkdir "$LOCK_DIR" 2>/dev/null; do
+    elapsed=$((SECONDS - START_TIME))
+    if (( elapsed >= LOCK_TIMEOUT )); then
+        log "ERROR: Lock acquisition timeout; inspect owner and running processes"
+        exit 1
+    fi
+    if (( elapsed >= NEXT_REPORT )); then
+        log "Waiting for lock ($elapsed seconds)"
+        if [[ -f "$OWNER_FILE" ]]; then
+            cat "$OWNER_FILE" || true
+            owner_pid="$(sed -n 's/^pid=//p' "$OWNER_FILE" 2>/dev/null || true)"
+            owner_host="$(sed -n 's/^hostname=//p' "$OWNER_FILE" 2>/dev/null || true)"
+            if [[ "$owner_host" == "$LOCK_HOST" && "$owner_pid" =~ ^[1-9][0-9]*$ ]]; then
+                if ! kill -0 "$owner_pid" 2>/dev/null; then
+                    log "WARNING: Lock owner PID is not reachable; possible stale lock"
+                    log "ERROR: Verify all decommission processes before manually removing lock"
+                    exit 1
+                fi
+            fi
+        else
+            log "WARNING: Lock owner metadata unavailable; lock will not be removed automatically"
+        fi
+        NEXT_REPORT=$((elapsed + 10))
+    fi
     sleep "$LOCK_INTERVAL"
 done
 LOCK_ACQUIRED=true
-exec 3>&1 4>&2
-exec > >(tee -a "$LOG_FILE") 2>&1
-TEE_PID=$!
+if ! printf 'token=%s\npid=%s\nhostname=%s\nnode=%s\nvm_id=%s\ncreated_at=%s\n' "$LOCK_TOKEN" "$$" "$LOCK_HOST" "$NODE_NAME" "$VM_ID" "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" > "$OWNER_FILE"; then
+    log "ERROR: Cannot write lock ownership metadata"
+    exit 1
+fi
 log "Lock acquired"
-log "DECOMMISSION START"
 TEMP_DIR="$(mktemp -d)"
 printf '%s' "$TALOSCONFIG_CONTENT" > "$TEMP_DIR/talosconfig"
 printf '%s' "$KUBECONFIG_CONTENT" > "$TEMP_DIR/kubeconfig"
@@ -56,6 +92,8 @@ unset TALOSCONFIG_CONTENT KUBECONFIG_CONTENT
 log "Node name: $NODE_NAME"
 log "Node IP: $NODE_IP"
 log "Node role: $NODE_ROLE"
+log "Cluster destroy guard: $CLUSTER_DESTROY_GUARD"
+log "Node drain delete emptyDir data guard: $NODE_DRAIN_DELETE_EMPTYDIR_DATA_GUARD"
 log "Control Plane candidates: $CONTROL_PLANE_IPS"
 find_talos_endpoint() {
     local ip
@@ -130,7 +168,13 @@ check_etcd_before_leave() {
     log "Current quorum: $quorum"
     log "Target member ID: $TARGET_MEMBER_ID"
     if (( healthy_voters < quorum )); then log "ERROR: Current quorum is unavailable"; return 1; fi
-    if (( voters <= 1 )); then log "ERROR: Last etcd member requires special handling"; return 1; fi
+    LAST_MEMBER=false
+    if (( voters <= 1 )); then
+        if [[ "$CLUSTER_DESTROY_GUARD" == true ]]; then log "ERROR: Last etcd member requires special handling"; return 1; fi
+        LAST_MEMBER=true
+        log "Destroy guard disabled: last etcd member will shut down without leaving"
+        return 0
+    fi
     remaining_voters=$((voters - 1))
     remaining_quorum=$((remaining_voters / 2 + 1))
     log "Remaining voters: $remaining_voters"
@@ -183,12 +227,22 @@ log "Checking target node identity"
     if [[ "$NODE_ROLE" == controlplane && "$RESUME" == false ]]; then check_etcd_before_leave; fi
     log "Cordoning node"
     kubectl --kubeconfig "$KUBECONFIG" cordon "$NODE_NAME" --request-timeout=30s
-    log "Draining node"
-    kubectl --kubeconfig "$KUBECONFIG" drain "$NODE_NAME" --ignore-daemonsets --timeout=5m
-    log "Node successfully drained"
+    if [[ "$CLUSTER_DESTROY_GUARD" == true ]]; then
+        log "Draining node"
+        DRAIN_ARGS=(--ignore-daemonsets --timeout=5m)
+        if [[ "$NODE_DRAIN_DELETE_EMPTYDIR_DATA_GUARD" == false ]]; then
+            DRAIN_ARGS+=(--delete-emptydir-data)
+            log "WARNING: emptyDir data protection is disabled"
+        fi
+        kubectl --kubeconfig "$KUBECONFIG" drain "$NODE_NAME" "$${DRAIN_ARGS[@]}"
+        log "Node successfully drained"
+    else
+        log "Destroy guard disabled: skipping drain"
+    fi
 if [[ "$RESUME" == false ]]; then
     if [[ "$NODE_ROLE" == controlplane ]]; then
         check_etcd_before_leave
+        if [[ "$LAST_MEMBER" == false ]]; then
         if [[ -f "$JOURNAL" ]]; then
             [[ "$EXPECTED_MEMBERS" == "$(cat "$JOURNAL")" ]] || fail "Membership changed since previous attempt"
         else
@@ -200,9 +254,12 @@ if [[ "$RESUME" == false ]]; then
             log "Leave RPC failed or timed out; checking actual membership"
         fi
         wait_for_survivors
+        fi
     fi
 fi
-if [[ "$NODE_ROLE" == controlplane ]]; then
+if [[ "$LAST_MEMBER" == true ]]; then
+    TALOS_ENDPOINT="$NODE_IP"
+elif [[ "$NODE_ROLE" == controlplane ]]; then
     TALOS_ENDPOINT="$(printf '%s\n' "$EXPECTED_MEMBERS" | awk 'NR == 1 {print $3}')"
 fi
 log "Shutting down node"
@@ -220,5 +277,5 @@ for attempt in 1 2 3; do
 done
 [[ "$shutdown_confirmed" == true ]] || fail "Shutdown not confirmed; inspect VM power state in vCenter before retrying"
 log "Talos shutdown command completed"
-if [[ "$NODE_ROLE" == controlplane ]]; then wait_for_survivors; fi
+if [[ "$NODE_ROLE" == controlplane && "$LAST_MEMBER" == false ]]; then wait_for_survivors; fi
 log "DECOMMISSION FINISHED"

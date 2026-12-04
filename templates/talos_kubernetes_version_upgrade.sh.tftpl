@@ -342,9 +342,9 @@ for attempt in 1 2 3; do
   # Retry only a positively identified network failure during pre-pull.
   # Never retry automatically once component mutation has started.
   if (( attempt == 3 )) ||
-     ! grep -qi 'pre-pulling ' "$attempt_log" ||
+     ! grep -qi 'failed pre-pulling images' "$attempt_log" ||
      grep -Eqi '(^|[[:space:]])updating[[:space:]]|x509:|unauthorized|forbidden|authentication failed|permission denied' "$attempt_log" ||
-     ! grep -Ei 'failed to pull|error pulling|error pre-pulling' "$attempt_log" | grep -Eqi 'connection reset by peer|i/o timeout|TLS handshake timeout|temporary failure in name resolution|connection refused|unexpected EOF'; then
+     ! grep -Ei 'failed to pull|error pulling|error pre-pulling' "$attempt_log" | grep -Eqi 'connection reset by peer|i/o timeout|TLS handshake timeout|temporary failure in name resolution|connection refused|unexpected EOF|network is unreachable|no route to host|host is unreachable'; then
     echo "ERROR: Upgrade failed; automatic retry is not safe or attempts exhausted" >&2
     exit 1
   fi
