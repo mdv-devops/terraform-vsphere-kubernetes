@@ -23,74 +23,66 @@ data "vsphere_virtual_machine" "this" {
   datacenter_id = data.vsphere_datacenter.this.id
 }
 
-data "talos_machine_configuration" "this" {
-  for_each = local.nodes
-
-  cluster_name       = var.cluster_name
-  cluster_endpoint   = var.cluster_endpoint
-  machine_type       = each.value.role
-  talos_version      = talos_machine_secrets.this.talos_version
-  kubernetes_version = var.kubernetes_version
-  machine_secrets    = talos_machine_secrets.this.machine_secrets
-
-  config_patches = concat(
-    [
-      yamlencode({
-        machine = {
-          sysctls = {
-            "net.ipv6.conf.${var.talos_network_interface}.disable_ipv6" = var.ipv6_enabled ? "0" : "1"
-          }
-
-          network = {
-            interfaces = [
-              merge(
-                {
-                  interface = var.talos_network_interface
-                  addresses = [each.value.ip_address]
-                  routes = [{
-                    network = "0.0.0.0/0"
-                    gateway = each.value.gateway
-                  }]
-                },
-                each.value.role == "controlplane" && var.control_plane_vip != null ? {
-                  vip = {
-                    ip = var.control_plane_vip
-                  }
-                } : {}
-              )
-            ]
-          }
-
-          time = {
-            servers = var.ntp_servers
-          }
-        }
-      }),
-
-      yamlencode({
-        apiVersion = "v1alpha1"
-        kind       = "ResolverConfig"
-
-        nameservers = [
-          for dns in each.value.dns : {
-            address = dns
-          }
-        ]
-      }),
-
-      yamlencode({
-        apiVersion = "v1alpha1"
-        kind       = "HostnameConfig"
-
-        hostname = each.key
-        auto     = "off"
-      })
-    ],
-
-    module.talos_ccm.kubelet_config_patches,
-
-    each.value.role == "controlplane" ? concat(
+locals {
+  initial_config_patches = {
+    for name, node in local.nodes :
+    name => concat(
       [
+        yamlencode({
+          machine = {
+            sysctls = {
+              "net.ipv6.conf.${var.talos_network_interface}.disable_ipv6" = var.ipv6_enabled ? "0" : "1"
+            }
+
+            network = {
+              interfaces = [
+                merge(
+                  {
+                    interface = var.talos_network_interface
+                    addresses = [node.ip_address]
+                    routes = [{
+                      network = "0.0.0.0/0"
+                      gateway = node.gateway
+                    }]
+                  },
+                  node.role == "controlplane" && var.control_plane_vip != null ? {
+                    vip = {
+                      ip = var.control_plane_vip
+                    }
+                  } : {}
+                )
+              ]
+            }
+
+            time = {
+              servers = var.ntp_servers
+            }
+          }
+        }),
+
+        yamlencode({
+          apiVersion = "v1alpha1"
+          kind       = "ResolverConfig"
+
+          nameservers = [
+            for dns in node.dns : {
+              address = dns
+            }
+          ]
+        }),
+
+        yamlencode({
+          apiVersion = "v1alpha1"
+          kind       = "HostnameConfig"
+
+          hostname = name
+          auto     = "off"
+        })
+      ],
+
+      module.talos_ccm.kubelet_config_patches,
+
+      node.role == "controlplane" ? [
         yamlencode({
           apiVersion = "v1alpha1"
           kind       = "KubeTalosAPIAccessConfig"
@@ -109,9 +101,40 @@ data "talos_machine_configuration" "this" {
           backendType = "vxlan"
           backendPort = var.flannel_backend_port
         })
-      ],
+      ] : []
+    )
+  }
+}
+
+data "talos_machine_configuration" "initial" {
+  for_each = local.nodes
+
+  cluster_name       = var.cluster_name
+  cluster_endpoint   = var.cluster_endpoint
+  machine_type       = each.value.role
+  talos_version      = talos_machine_secrets.this.talos_version
+  kubernetes_version = var.kubernetes_version
+  machine_secrets    = talos_machine_secrets.this.machine_secrets
+
+  config_patches = local.initial_config_patches[each.key]
+}
+
+data "talos_machine_configuration" "this" {
+  for_each = local.nodes
+
+  cluster_name       = var.cluster_name
+  cluster_endpoint   = var.cluster_endpoint
+  machine_type       = each.value.role
+  talos_version      = talos_machine_secrets.this.talos_version
+  kubernetes_version = var.kubernetes_version
+  machine_secrets    = talos_machine_secrets.this.machine_secrets
+
+  config_patches = concat(
+    local.initial_config_patches[each.key],
+    each.value.role == "controlplane" ? concat(
       module.talos_ccm.config_patches,
-      module.metrics_server.config_patches
+      module.metrics_server.config_patches,
+      module.cert_manager.config_patches
     ) : []
   )
 }

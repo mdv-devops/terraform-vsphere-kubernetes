@@ -186,3 +186,53 @@ variable "talos_ccm_replicas" {
     error_message = "Talos CCM replicas must be a positive integer."
   }
 }
+
+#=============== cert-manager ===============
+
+variable "cert_manager_enabled" {
+  description = "Enable cert-manager"
+  type        = bool
+  default     = false
+}
+
+variable "cert_manager_helm_version" {
+  description = "cert-manager Helm chart version"
+  type        = string
+  default     = "v1.21.3"
+}
+
+variable "cert_manager_replicas" {
+  description = "Number of replicas for each cert-manager component"
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.cert_manager_replicas >= 1 && floor(var.cert_manager_replicas) == var.cert_manager_replicas
+    error_message = "cert-manager replicas must be a positive integer."
+  }
+}
+
+variable "cert_manager_helm_values" {
+  description = "Additional cert-manager Helm values"
+  type        = any
+  default     = {}
+}
+
+#=============== Addon rebalance ===============
+
+variable "rebalance_addons_enabled" {
+  description = "Restart replicated Deployments across all namespaces once after cluster bootstrap."
+  type        = bool
+  default     = true
+}
+
+variable "rebalance_addons_timeout" {
+  description = "Timeout in seconds (with s suffix) for each Deployment rollout."
+  type        = string
+  default     = "300s"
+
+  validation {
+    condition     = can(regex("^[1-9][0-9]*s$", var.rebalance_addons_timeout))
+    error_message = "rebalance_addons_timeout must be a positive duration in seconds, e.g. 300s."
+  }
+}

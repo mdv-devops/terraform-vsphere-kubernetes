@@ -41,4 +41,13 @@ module "kubernetes" {
   metrics_server_enabled      = var.metrics_server_enabled
   metrics_server_helm_version = var.metrics_server_helm_version
   metrics_server_replicas     = var.metrics_server_replicas
+
+  # cert-manager
+  cert_manager_enabled      = var.cert_manager_enabled
+  cert_manager_helm_version = var.cert_manager_helm_version
+  cert_manager_replicas     = var.cert_manager_replicas
+  cert_manager_helm_values  = var.cert_manager_helm_values
+  # Initial addon rebalance
+  rebalance_addons_enabled = var.rebalance_addons_enabled
+  rebalance_addons_timeout = var.rebalance_addons_timeout
 }

@@ -196,10 +196,11 @@ resource "terraform_data" "sync_manifests" {
     var.talos_version,
 
     nonsensitive(sha256(jsonencode({
-      ccm     = module.talos_ccm.config_patches
-      kubelet = module.talos_ccm.kubelet_config_patches
-      metrics = module.metrics_server.config_patches
-      flannel = var.flannel_backend_port
+      ccm          = module.talos_ccm.config_patches
+      kubelet      = module.talos_ccm.kubelet_config_patches
+      metrics      = module.metrics_server.config_patches
+      cert_manager = module.cert_manager.config_patches
+      flannel      = var.flannel_backend_port
     })))
   ]
 
@@ -236,6 +237,49 @@ resource "terraform_data" "sync_manifests" {
 
     command = "if [ -f talos-sync-manifests.log ]; then cat talos-sync-manifests.log && rm -f talos-sync-manifests.log; fi"
   }
+}
+
+resource "terraform_data" "rebalance_addons" {
+  count = var.rebalance_addons_enabled ? 1 : 0
+
+  triggers_replace = [talos_machine_bootstrap.this.id]
+
+  lifecycle {
+    replace_triggered_by = [talos_machine_bootstrap.this]
+  }
+
+  provisioner "local-exec" {
+    interpreter = [var.bash_interpreter, "-c"]
+    command     = <<-EOT
+      set -euo pipefail
+      umask 077
+      script_file=$(mktemp)
+      trap 'rm -f "$script_file"' EXIT
+      printf '%s' "$LIFECYCLE_SCRIPT_B64" | base64 -d > "$script_file"
+      unset LIFECYCLE_SCRIPT_B64
+      bash -n "$script_file"
+      bash "$script_file"
+    EOT
+
+    environment = {
+      LIFECYCLE_SCRIPT_B64 = base64encode(replace(file("${path.module}/scripts/kubernetes_rebalance_addons.sh"), "\r\n", "\n"))
+      EXPECTED_NODES       = join(" ", keys(local.nodes))
+      ROLLOUT_TIMEOUT      = var.rebalance_addons_timeout
+      TALOSCONFIG_CONTENT  = data.talos_client_configuration.this.talos_config
+      KUBECONFIG_CONTENT   = talos_cluster_kubeconfig.this.kubeconfig_raw
+      CONTROL_PLANE_IPS    = join(",", [for node in values(local.control_plane_nodes) : split("/", node.ip_address)[0]])
+      WORKER_IPS           = join(",", [for node in values(local.worker_nodes) : split("/", node.ip_address)[0]])
+      ENDPOINT             = local.bootstrap_node
+    }
+    quiet = true
+  }
+
+  provisioner "local-exec" {
+    interpreter = [var.bash_interpreter, "-c"]
+    command     = "if [ -f kubernetes-rebalance-addons.log ]; then cat kubernetes-rebalance-addons.log && rm -f kubernetes-rebalance-addons.log; fi"
+  }
+
+  depends_on = [terraform_data.sync_manifests]
 }
 
 resource "terraform_data" "control_plane_decommission" {

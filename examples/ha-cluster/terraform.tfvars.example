@@ -124,6 +124,16 @@ metrics_server_enabled      = true
 metrics_server_helm_version = "3.14.0"
 metrics_server_replicas     = 2
 
+# cert-manager
+cert_manager_enabled      = false
+cert_manager_helm_version = "v1.21.3"
+cert_manager_replicas     = 2
+cert_manager_helm_values  = {}
+
+# Initial addon rebalance
+rebalance_addons_enabled = true
+rebalance_addons_timeout = "300s"
+
 # NTP
 ntp_servers = [
   "192.168.43.2"
