@@ -10,6 +10,7 @@ Terraform module for deploying and managing Talos Linux Kubernetes clusters on V
 - [Requirements](#requirements)
 - [Quick start](#quick-start)
 - [Examples](#examples)
+- [Addons](#addons)
 - [Configuration](#configuration)
 - [Cluster management](#cluster-management)
 - [Security](#security)
@@ -23,7 +24,7 @@ Terraform module for deploying and managing Talos Linux Kubernetes clusters on V
 - Guarded full cluster destruction.
 - Static networking, Kubernetes API VIP and configurable primary-interface IPv6.
 - Configurable VM resources, CPU Hot Add and Memory Hot Add.
-- Flannel CNI, Metrics Server and optional Talos Cloud Controller Manager (CCM).
+- Flannel CNI, integrated addons and initial Deployment rebalance.
 - Generated kubeconfig and talosconfig outputs.
 
 ## Requirements
@@ -42,7 +43,7 @@ cd examples/ha-cluster
 cp terraform.tfvars.example terraform.tfvars
 ```
 
-Edit `terraform.tfvars` for your environment and provide the vSphere password securely:
+Edit `terraform.tfvars` for your environment, remove the example `vsphere_password` assignment, and provide the password securely:
 
 ```bash
 export TF_VAR_vsphere_password="YOUR_PASSWORD"
@@ -69,6 +70,14 @@ See the [deployment guide](examples/ha-cluster/README.md#deployment) for details
 |---|---|
 | [HA cluster](examples/ha-cluster/) | Multiple control-plane and worker nodes with an API VIP |
 | [Single control-plane](examples/single-control-plane/) | Basic cluster configuration |
+
+## Addons
+
+| Addon | Module default |
+|---|---|
+| [Talos CCM](addons/talos-ccm/README.md) | `false` |
+| [Metrics Server](addons/metrics-server/README.md) | `true` |
+| [cert-manager](addons/cert-manager/README.md) | `false` |
 
 ## Configuration
 

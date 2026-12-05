@@ -8,12 +8,14 @@
 ## Содержание
 
 - [Предварительные требования](#prerequisites)
+- [Подготовка vSphere](#vsphere-preparation)
 - [Развёртывание](#deployment)
 - [Доступ к кластеру](#accessing-the-cluster)
 - [Группы узлов](#nodepools)
 - [Сеть](#networking)
 - [Дополнения Kubernetes](#kubernetes-addons)
 - [Настройка жизненного цикла](#lifecycle-configuration)
+- [Начальное перераспределение Deployment](#initial-deployment-rebalance)
 - [Масштабирование кластера](#cluster-scaling)
 - [Обновление Talos OS](#talos-os-upgrades)
 - [Обновление Kubernetes](#kubernetes-upgrades)
@@ -26,6 +28,11 @@
 
 См. [требования модуля](../../README.ru.md#requirements). Для необязательной проверки сертификатов kubelet дополнительно требуется OpenSSL.
 
+<a id="vsphere-preparation"></a>
+## Подготовка vSphere
+
+Подготовьте существующий шаблон Talos VM, datacenter, datastore, сеть, resource pool и папку VM. Укажите `vsphere_server`, `vsphere_user`, `vsphere_datacenter`, `vsphere_datastore`, `vsphere_network`, `vsphere_resource_pool`, `vsphere_folder` и `talos_template_name` в конфигурации примера. Для Windows Git Bash при необходимости задайте путь к Bash через `bash_interpreter`.
+
 <a id="deployment"></a>
 ## Развёртывание
 
@@ -37,7 +44,7 @@ cp terraform.tfvars.example terraform.tfvars
 
 В `terraform.tfvars` настройте ресурсы vSphere, шаблон Talos, имя кластера, группы узлов, сеть, версии и дополнения. Полная конфигурация приведена в [terraform.tfvars.example](terraform.tfvars.example).
 
-Безопасно передайте пароль vSphere:
+Удалите пример присваивания `vsphere_password` из `terraform.tfvars` и безопасно передайте пароль:
 
 ```bash
 export TF_VAR_vsphere_password="YOUR_PASSWORD"
@@ -95,66 +102,13 @@ ipv6_enabled = false
 <a id="kubernetes-addons"></a>
 ## Дополнения Kubernetes
 
-Дополнения развёртываются через inline-манифесты Talos, сформированные из Helm-чартов, без отдельных Terraform Helm releases.
+Дополнения развёртываются через inline-манифесты Talos из Helm-чартов, без отдельных Terraform Helm releases. Настройка выполняется в `terraform.tfvars`.
 
-| Переменная | По умолчанию | Описание |
-|---|---|---|
-| `talos_ccm_enabled` | `false` | Включить одобрение serving CSR kubelet |
-| `talos_ccm_helm_version` | `"0.5.8"` | Версия чарта Talos CCM |
-| `talos_ccm_replicas` | `2` | Количество реплик CCM |
-| `metrics_server_enabled` | `true` | Включить Metrics Server |
-| `metrics_server_helm_version` | `"3.14.0"` | Версия чарта Metrics Server |
-| `metrics_server_replicas` | `2` | Количество реплик Metrics Server |
-
-Пример конфигурации:
-
-```hcl
-talos_ccm_enabled      = true
-talos_ccm_helm_version = "0.5.8"
-talos_ccm_replicas     = 2
-metrics_server_enabled      = true
-metrics_server_helm_version = "3.14.0"
-metrics_server_replicas     = 2
-```
-
-<a id="talos-ccm"></a>
-### Talos CCM
-
-Talos CCM автоматически одобряет serving CSR kubelet через контроллер `node-csr-approval`. Контроллер `cloud-node` отключён. При включённом CCM сертификаты kubelet выдаются CA Kubernetes, а Metrics Server проверяет их TLS-сертификаты.
-
-```bash
-kubectl -n kube-system get pods -l app.kubernetes.io/name=talos-cloud-controller-manager -o wide
-kubectl get csr
-kubectl -n kube-system get lease cloud-controller-manager-talos
-```
-
-Serving CSR kubelet должны получить статус `Approved,Issued`.
-
-<a id="metrics-server"></a>
-### Metrics Server
-
-Metrics Server предоставляет метрики ресурсов для `kubectl top` и автомасштабирования по ресурсам. Без Talos CCM используется `--kubelet-insecure-tls` для совместимости с самоподписанными сертификатами kubelet.
-
-```bash
-kubectl -n kube-system get pods -l app.kubernetes.io/name=metrics-server -o wide
-kubectl get apiservice v1beta1.metrics.k8s.io
-kubectl top nodes
-kubectl top pods -A
-```
-
-Оба дополнения используют preferred pod anti-affinity, которая не гарантирует размещение реплик на разных узлах. Отключение дополнения удаляет его inline-манифест из конфигурации; существующие ресурсы Kubernetes могут потребовать явного удаления.
-
-<a id="kubelet-tls-verification"></a>
-### Проверка TLS kubelet
-
-При включённом CCM проверьте сертификаты относительно CA Kubernetes:
-
-```bash
-kubectl config view --raw --minify --flatten -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > kubernetes-ca.crt
-for ip in 192.168.43.{10..15}; do echo "=== $ip ==="; openssl s_client -connect "$ip:10250" -CAfile kubernetes-ca.crt -verify_ip "$ip" -verify_return_error </dev/null 2>&1 | grep -Ei 'verification|verify return code|verify error'; done
-```
-
-Замените список IP на адреса своих узлов. Ожидаемый результат — `Verify return code: 0 (ok)`. После добавления узлов проверьте их CSR, сертификаты и метрики.
+| Дополнение | В HA-примере |
+|---|---|
+| [Talos CCM](../../addons/talos-ccm/README.ru.md) | `true` |
+| [Metrics Server](../../addons/metrics-server/README.ru.md) | `true` |
+| [cert-manager](../../addons/cert-manager/README.ru.md) | `false` |
 
 <a id="lifecycle-configuration"></a>
 ## Настройка жизненного цикла
@@ -169,6 +123,18 @@ for ip in 192.168.43.{10..15}; do echo "=== $ip ==="; openssl s_client -connect 
 Значение `node_drain_delete_emptydir_data_guard = false` разрешает drain удалять локальные данные `emptyDir`. Эти данные теряются безвозвратно. При обычном scale-in ограничения PodDisruptionBudget продолжают действовать.
 
 Применяйте изменения защитных параметров отдельно до удаления узлов: destroy-time hooks используют конфигурацию, сохранённую в Terraform state.
+
+<a id="initial-deployment-rebalance"></a>
+## Начальное перераспределение Deployment
+
+После bootstrap и синхронизации манифестов модуль ожидает Ready всех ожидаемых узлов и последовательно перезапускает Deployment с двумя и более репликами во всех namespace. Каждый rollout должен завершиться до начала следующего; в конце выполняется Talos health. DaemonSet, StatefulSet, Job и static pods не перезапускаются.
+
+| Переменная | По умолчанию | Описание |
+|---|---|---|
+| `rebalance_addons_enabled` | `true` | Включить начальное перераспределение |
+| `rebalance_addons_timeout` | `"300s"` | Тайм-аут каждого ожидания rollout status; положительное число секунд с суффиксом `s` |
+
+Размещение выполняется по принципу best effort и зависит от ограничений планировщика и affinity. Это не постоянная балансировка. Обычный apply и изменение конфигурации аддона не вызывают повторного запуска. Создание или замена ресурса rebalance в существующем кластере может перезапустить и пользовательские Deployment. Ошибка rollout прерывает apply; перед повтором проверьте `kubernetes-rebalance-addons.log`.
 
 <a id="cluster-scaling"></a>
 ## Масштабирование кластера

@@ -11,6 +11,7 @@ Terraform-модуль для развёртывания и управления
 - [Требования](#requirements)
 - [Быстрый старт](#quick-start)
 - [Примеры](#examples)
+- [Дополнения](#addons)
 - [Конфигурация](#configuration)
 - [Управление кластером](#cluster-management)
 - [Безопасность](#security)
@@ -25,7 +26,7 @@ Terraform-модуль для развёртывания и управления
 - Защищённое полное удаление кластера.
 - Статическая сеть, VIP Kubernetes API и настройка IPv6 основного интерфейса.
 - Настраиваемые ресурсы VM, CPU Hot Add и Memory Hot Add.
-- Flannel CNI, Metrics Server и опциональный Talos Cloud Controller Manager (CCM).
+- Flannel CNI, интегрированные дополнения и начальное перераспределение Deployment.
 - Вывод сгенерированных kubeconfig и talosconfig.
 
 <a id="requirements"></a>
@@ -46,7 +47,7 @@ cd examples/ha-cluster
 cp terraform.tfvars.example terraform.tfvars
 ```
 
-Настройте `terraform.tfvars` для своей инфраструктуры и безопасно передайте пароль vSphere:
+Настройте `terraform.tfvars` для своей инфраструктуры, удалите пример присваивания `vsphere_password` и безопасно передайте пароль:
 
 ```bash
 export TF_VAR_vsphere_password="YOUR_PASSWORD"
@@ -74,6 +75,15 @@ kubectl --kubeconfig kubeconfig get nodes
 |---|---|
 | [HA-кластер](examples/ha-cluster/README.ru.md) | Несколько control-plane и worker с VIP API |
 | [Один control-plane](examples/single-control-plane/) | Базовая конфигурация (английский) |
+
+<a id="addons"></a>
+## Дополнения
+
+| Дополнение | По умолчанию в модуле |
+|---|---|
+| [Talos CCM](addons/talos-ccm/README.ru.md) | `false` |
+| [Metrics Server](addons/metrics-server/README.ru.md) | `true` |
+| [cert-manager](addons/cert-manager/README.ru.md) | `false` |
 
 <a id="configuration"></a>
 ## Конфигурация
