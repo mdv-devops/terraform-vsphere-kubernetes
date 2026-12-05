@@ -33,7 +33,7 @@ resource "vsphere_virtual_machine" "this" {
 
   vapp {
     properties = {
-      "talos.config" = base64encode(data.talos_machine_configuration.this[each.key].machine_configuration)
+      "talos.config" = base64encode(data.talos_machine_configuration.initial[each.key].machine_configuration)
     }
   }
   lifecycle {

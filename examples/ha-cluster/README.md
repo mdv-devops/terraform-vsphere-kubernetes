@@ -7,12 +7,14 @@ Deploy and manage a highly available Talos Linux Kubernetes cluster on VMware vS
 ## Table of contents
 
 - [Prerequisites](#prerequisites)
+- [vSphere preparation](#vsphere-preparation)
 - [Deployment](#deployment)
 - [Accessing the cluster](#accessing-the-cluster)
 - [Nodepools](#nodepools)
 - [Networking](#networking)
 - [Kubernetes addons](#kubernetes-addons)
 - [Lifecycle configuration](#lifecycle-configuration)
+- [Initial Deployment rebalance](#initial-deployment-rebalance)
 - [Cluster scaling](#cluster-scaling)
 - [Talos OS upgrades](#talos-os-upgrades)
 - [Kubernetes upgrades](#kubernetes-upgrades)
@@ -24,6 +26,10 @@ Deploy and manage a highly available Talos Linux Kubernetes cluster on VMware vS
 
 See the [module requirements](../../README.md#requirements). OpenSSL is additionally required for optional kubelet certificate verification.
 
+## vSphere preparation
+
+Provide an existing Talos VM template, datacenter, datastore, network, resource pool and VM folder. Set `vsphere_server`, `vsphere_user`, `vsphere_datacenter`, `vsphere_datastore`, `vsphere_network`, `vsphere_resource_pool`, `vsphere_folder` and `talos_template_name` in the example configuration. For Windows Git Bash, set `bash_interpreter` to the installed Bash executable if needed.
+
 ## Deployment
 
 Run commands from `examples/ha-cluster`.
@@ -34,7 +40,7 @@ cp terraform.tfvars.example terraform.tfvars
 
 Edit `terraform.tfvars` to configure vSphere inventory, Talos template, cluster name, nodepools, networking, versions and addons. See [terraform.tfvars.example](terraform.tfvars.example) for the complete example configuration.
 
-Provide the vSphere password securely:
+Remove the example `vsphere_password` assignment from `terraform.tfvars` and provide the password securely:
 
 ```bash
 export TF_VAR_vsphere_password="YOUR_PASSWORD"
@@ -88,63 +94,13 @@ This disables IPv6 on the configured primary Talos network interface only. Loopb
 
 ## Kubernetes addons
 
-Addons are deployed through Talos inline manifests rendered from Helm charts, without separate Terraform Helm releases.
+Addons are deployed through Talos inline manifests rendered from Helm charts, without separate Terraform Helm releases. Configure them in `terraform.tfvars`.
 
-| Variable | Default | Description |
-|---|---|---|
-| `talos_ccm_enabled` | `false` | Enable kubelet serving CSR approval |
-| `talos_ccm_helm_version` | `"0.5.8"` | Talos CCM chart version |
-| `talos_ccm_replicas` | `2` | CCM replicas |
-| `metrics_server_enabled` | `true` | Enable Metrics Server |
-| `metrics_server_helm_version` | `"3.14.0"` | Metrics Server chart version |
-| `metrics_server_replicas` | `2` | Metrics Server replicas |
-
-Example configuration:
-
-```hcl
-talos_ccm_enabled      = true
-talos_ccm_helm_version = "0.5.8"
-talos_ccm_replicas     = 2
-metrics_server_enabled      = true
-metrics_server_helm_version = "3.14.0"
-metrics_server_replicas     = 2
-```
-
-### Talos CCM
-
-Talos CCM enables automatic kubelet serving CSR approval using the `node-csr-approval` controller. The `cloud-node` controller is disabled. With CCM enabled, kubelet serving certificates are issued by the Kubernetes CA and Metrics Server verifies their TLS certificates.
-
-```bash
-kubectl -n kube-system get pods -l app.kubernetes.io/name=talos-cloud-controller-manager -o wide
-kubectl get csr
-kubectl -n kube-system get lease cloud-controller-manager-talos
-```
-
-Kubelet serving CSRs should become `Approved,Issued`.
-
-### Metrics Server
-
-Metrics Server provides resource metrics for `kubectl top` and resource-based autoscaling. Without Talos CCM it uses `--kubelet-insecure-tls` for compatibility with self-signed kubelet serving certificates.
-
-```bash
-kubectl -n kube-system get pods -l app.kubernetes.io/name=metrics-server -o wide
-kubectl get apiservice v1beta1.metrics.k8s.io
-kubectl top nodes
-kubectl top pods -A
-```
-
-Both addons use preferred pod anti-affinity, which does not guarantee separate-node placement. Disabling an addon removes its inline manifest from the configuration; existing Kubernetes resources may require explicit cleanup.
-
-### Kubelet TLS verification
-
-With CCM enabled, verify certificates against the Kubernetes CA:
-
-```bash
-kubectl config view --raw --minify --flatten -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > kubernetes-ca.crt
-for ip in 192.168.43.{10..15}; do echo "=== $ip ==="; openssl s_client -connect "$ip:10250" -CAfile kubernetes-ca.crt -verify_ip "$ip" -verify_return_error </dev/null 2>&1 | grep -Ei 'verification|verify return code|verify error'; done
-```
-
-Adjust the IP list for your nodes. Expect `Verify return code: 0 (ok)`. After scale-out, check the new nodes' CSRs, certificates and metrics.
+| Addon | HA example |
+|---|---|
+| [Talos CCM](../../addons/talos-ccm/README.md) | `true` |
+| [Metrics Server](../../addons/metrics-server/README.md) | `true` |
+| [cert-manager](../../addons/cert-manager/README.md) | `false` |
 
 ## Lifecycle configuration
 
@@ -158,6 +114,17 @@ Keep `cluster_destroy_guard = true` for normal cluster operations. Set it to `fa
 Setting `node_drain_delete_emptydir_data_guard = false` allows drain to delete local `emptyDir` data. This data is permanently lost. PodDisruptionBudgets remain enforced during normal scale-in.
 
 Apply guard changes separately before removing nodes, because destroy-time hooks use configuration stored in Terraform state.
+
+## Initial Deployment rebalance
+
+After bootstrap and manifest reconciliation, the module waits for all expected nodes to become Ready and sequentially restarts Deployments with at least two replicas across all namespaces. Each rollout must complete before the next starts; a final Talos health check is performed. DaemonSets, StatefulSets, Jobs and static pods are not restarted.
+
+| Variable | Default | Description |
+|---|---|---|
+| `rebalance_addons_enabled` | `true` | Enable initial rebalance |
+| `rebalance_addons_timeout` | `"300s"` | Timeout for each rollout status wait; positive seconds with `s` suffix |
+
+Placement is best effort and depends on scheduling constraints and affinity. This is not a continuous balancing service. Ordinary applies and addon configuration changes do not trigger another rebalance. Creating or replacing the rebalance resource on an existing cluster can restart user Deployments as well. A failed rollout fails the apply; inspect `kubernetes-rebalance-addons.log` before retrying.
 
 ## Cluster scaling
 
