@@ -200,6 +200,7 @@ resource "terraform_data" "sync_manifests" {
       kubelet      = module.talos_ccm.kubelet_config_patches
       metrics      = module.metrics_server.config_patches
       cert_manager = module.cert_manager.config_patches
+      metallb      = module.metallb.config_patches
       flannel      = var.flannel_backend_port
     })))
   ]
