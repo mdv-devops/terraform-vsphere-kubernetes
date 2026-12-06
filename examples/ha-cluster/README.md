@@ -101,6 +101,7 @@ Addons are deployed through Talos inline manifests rendered from Helm charts, wi
 | [Talos CCM](../../addons/talos-ccm/README.md) | `true` |
 | [Metrics Server](../../addons/metrics-server/README.md) | `true` |
 | [cert-manager](../../addons/cert-manager/README.md) | `false` |
+| [MetalLB](../../addons/metallb/README.md) | `false` |
 
 ## Lifecycle configuration
 

@@ -84,6 +84,7 @@ kubectl --kubeconfig kubeconfig get nodes
 | [Talos CCM](addons/talos-ccm/README.ru.md) | `false` |
 | [Metrics Server](addons/metrics-server/README.ru.md) | `true` |
 | [cert-manager](addons/cert-manager/README.ru.md) | `false` |
+| [MetalLB](addons/metallb/README.ru.md) | `false` |
 
 <a id="configuration"></a>
 ## Конфигурация

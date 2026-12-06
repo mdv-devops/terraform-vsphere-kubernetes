@@ -208,3 +208,62 @@ variable "rebalance_addons_timeout" {
     error_message = "rebalance_addons_timeout must be a positive duration in seconds, e.g. 300s."
   }
 }
+
+#=============== MetalLB ===============
+
+variable "metallb_enabled" {
+  description = "Enable MetalLB"
+  type        = bool
+  default     = false
+}
+
+variable "metallb_helm_version" {
+  description = "MetalLB Helm chart version"
+  type        = string
+  default     = "0.16.2"
+}
+
+variable "metallb_helm_values" {
+  description = "Additional MetalLB Helm values"
+  type        = any
+  default     = {}
+}
+
+variable "metallb_ip_address_pools" {
+  description = "MetalLB IP address pools."
+  type = map(object({
+    addresses       = list(string)
+    auto_assign     = optional(bool, true)
+    avoid_buggy_ips = optional(bool, false)
+  }))
+  default = {}
+  validation {
+    condition     = alltrue([for pool in values(var.metallb_ip_address_pools) : length(pool.addresses) > 0])
+    error_message = "Each MetalLB pool must contain at least one address or range."
+  }
+}
+
+variable "metallb_l2_advertisements" {
+  description = "MetalLB L2 advertisements. An empty pool list selects all pools."
+  type = map(object({
+    ip_address_pools = optional(list(string), [])
+    interfaces       = optional(list(string), [])
+    node_selectors = optional(list(object({
+      matchLabels = optional(map(string), {})
+      matchExpressions = optional(list(object({
+        key      = string
+        operator = string
+        values   = optional(list(string), [])
+      })), [])
+    })), [])
+  }))
+  default = {}
+  validation {
+    condition = alltrue(flatten([
+      for advertisement in values(var.metallb_l2_advertisements) : [
+        for pool in advertisement.ip_address_pools : contains(keys(var.metallb_ip_address_pools), pool)
+      ]
+    ]))
+    error_message = "L2 advertisements must reference pools defined in ip_address_pools."
+  }
+}

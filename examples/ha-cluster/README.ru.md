@@ -109,6 +109,7 @@ ipv6_enabled = false
 | [Talos CCM](../../addons/talos-ccm/README.ru.md) | `true` |
 | [Metrics Server](../../addons/metrics-server/README.ru.md) | `true` |
 | [cert-manager](../../addons/cert-manager/README.ru.md) | `false` |
+| [MetalLB](../../addons/metallb/README.ru.md) | `false` |
 
 <a id="lifecycle-configuration"></a>
 ## Настройка жизненного цикла

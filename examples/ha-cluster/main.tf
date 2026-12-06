@@ -47,6 +47,14 @@ module "kubernetes" {
   cert_manager_helm_version = var.cert_manager_helm_version
   cert_manager_replicas     = var.cert_manager_replicas
   cert_manager_helm_values  = var.cert_manager_helm_values
+
+  # MetalLB
+  metallb_enabled           = var.metallb_enabled
+  metallb_helm_version      = var.metallb_helm_version
+  metallb_helm_values       = var.metallb_helm_values
+  metallb_ip_address_pools  = var.metallb_ip_address_pools
+  metallb_l2_advertisements = var.metallb_l2_advertisements
+
   # Initial addon rebalance
   rebalance_addons_enabled = var.rebalance_addons_enabled
   rebalance_addons_timeout = var.rebalance_addons_timeout

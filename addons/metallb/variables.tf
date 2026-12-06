@@ -1,0 +1,85 @@
+variable "enabled" {
+  description = "Enable metallb"
+  type        = bool
+  default     = false
+}
+
+variable "helm_version" {
+  description = "metallb Helm chart version"
+  type        = string
+  default     = "0.16.2"
+}
+
+variable "helm_values" {
+  description = "Additional metallb Helm values"
+  type        = any
+  default     = {}
+}
+
+variable "name" {
+  description = "metallb Helm release name"
+  type        = string
+  default     = "metallb"
+}
+
+variable "namespace" {
+  description = "metallb namespace"
+  type        = string
+  default     = "metallb-system"
+}
+
+variable "repository" {
+  description = "metallb Helm chart repository"
+  type        = string
+  default     = "https://metallb.github.io/metallb"
+}
+
+variable "chart" {
+  description = "metallb Helm chart name"
+  type        = string
+  default     = "metallb"
+}
+
+variable "kubernetes_version" {
+  description = "Target Kubernetes version used for Helm chart rendering."
+  type        = string
+}
+
+variable "ip_address_pools" {
+  description = "MetalLB IP address pools."
+  type = map(object({
+    addresses       = list(string)
+    auto_assign     = optional(bool, true)
+    avoid_buggy_ips = optional(bool, false)
+  }))
+  default = {}
+  validation {
+    condition     = alltrue([for pool in values(var.ip_address_pools) : length(pool.addresses) > 0])
+    error_message = "Each MetalLB pool must contain at least one address or range."
+  }
+}
+
+variable "l2_advertisements" {
+  description = "MetalLB L2 advertisements. An empty pool list selects all pools."
+  type = map(object({
+    ip_address_pools = optional(list(string), [])
+    interfaces       = optional(list(string), [])
+    node_selectors = optional(list(object({
+      matchLabels = optional(map(string), {})
+      matchExpressions = optional(list(object({
+        key      = string
+        operator = string
+        values   = optional(list(string), [])
+      })), [])
+    })), [])
+  }))
+  default = {}
+  validation {
+    condition = alltrue(flatten([
+      for advertisement in values(var.l2_advertisements) : [
+        for pool in advertisement.ip_address_pools : contains(keys(var.ip_address_pools), pool)
+      ]
+    ]))
+    error_message = "L2 advertisements must reference pools defined in ip_address_pools."
+  }
+}

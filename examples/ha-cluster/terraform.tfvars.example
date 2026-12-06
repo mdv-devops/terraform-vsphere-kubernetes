@@ -130,13 +130,35 @@ cert_manager_helm_version = "v1.21.3"
 cert_manager_replicas     = 2
 cert_manager_helm_values  = {}
 
+# MetalLB (native L2 mode)
+metallb_enabled      = false
+metallb_helm_version = "0.16.2"
+metallb_helm_values  = {}
+metallb_ip_address_pools = {}
+metallb_l2_advertisements = {}
+
+# To enable L2 address allocation, set metallb_enabled = true and replace
+# the empty maps above with configuration for your network. Example:
+# metallb_ip_address_pools = {
+#   default-pool = {
+#     addresses      = ["ip_address_pool-ip_address_pool"]
+#     auto_assign    = true
+#     avoid_buggy_ips = false
+#   }
+# }
+# metallb_l2_advertisements = {
+#   default-l2 = {
+#     ip_address_pools = ["default-pool"]
+#   }
+# }
+
 # Initial addon rebalance
 rebalance_addons_enabled = true
 rebalance_addons_timeout = "300s"
 
 # NTP
 ntp_servers = [
-  "192.168.43.2"
+  "ntp_servers_ips"
 ]
 
 # Windows Git Bash only

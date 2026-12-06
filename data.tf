@@ -134,7 +134,8 @@ data "talos_machine_configuration" "this" {
     each.value.role == "controlplane" ? concat(
       module.talos_ccm.config_patches,
       module.metrics_server.config_patches,
-      module.cert_manager.config_patches
+      module.cert_manager.config_patches,
+      module.metallb.config_patches
     ) : []
   )
 }
