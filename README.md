@@ -78,6 +78,7 @@ See the [deployment guide](examples/ha-cluster/README.md#deployment) for details
 | [Talos CCM](addons/talos-ccm/README.md) | `false` |
 | [Metrics Server](addons/metrics-server/README.md) | `true` |
 | [cert-manager](addons/cert-manager/README.md) | `false` |
+| [MetalLB](addons/metallb/README.md) | `false` |
 
 ## Configuration
 
