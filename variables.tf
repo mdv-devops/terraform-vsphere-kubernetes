@@ -259,15 +259,48 @@ variable "metallb_helm_values" {
 
 variable "metallb_ip_address_pools" {
   description = "MetalLB IP address pools."
+
   type = map(object({
     addresses       = list(string)
     auto_assign     = optional(bool, true)
     avoid_buggy_ips = optional(bool, false)
   }))
+
   default = {}
+
   validation {
-    condition     = alltrue([for pool in values(var.metallb_ip_address_pools) : length(pool.addresses) > 0])
+    condition = alltrue([
+      for pool in values(var.metallb_ip_address_pools) :
+      length(pool.addresses) > 0
+    ])
+
     error_message = "Each MetalLB pool must contain at least one address or range."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for pool in values(var.metallb_ip_address_pools) : [
+        for address in pool.addresses :
+        can(cidrhost(address, 0)) || try(
+          length(split("-", address)) == 2 &&
+          (
+            (
+              can(cidrnetmask("${split("-", address)[0]}/32")) &&
+              can(cidrnetmask("${split("-", address)[1]}/32"))
+            ) ||
+            (
+              strcontains(split("-", address)[0], ":") &&
+              strcontains(split("-", address)[1], ":") &&
+              can(cidrhost("${split("-", address)[0]}/128", 0)) &&
+              can(cidrhost("${split("-", address)[1]}/128", 0))
+            )
+          ),
+          false
+        )
+      ]
+    ]))
+
+    error_message = "MetalLB pool addresses must be valid IPv4 or IPv6 CIDRs or IP ranges with matching address families."
   }
 }
 
@@ -293,5 +326,75 @@ variable "metallb_l2_advertisements" {
       ]
     ]))
     error_message = "L2 advertisements must reference pools defined in ip_address_pools."
+  }
+}
+
+#=============== Cilium ===============
+
+variable "cni" {
+  description = "Container Network Interface used by the cluster."
+  type        = string
+  default     = "flannel"
+
+  validation {
+    condition     = contains(["flannel", "cilium"], var.cni)
+    error_message = "CNI must be either flannel or cilium."
+  }
+}
+
+variable "cilium_helm_version" {
+  description = "Cilium Helm chart version."
+  type        = string
+  default     = "1.20.4"
+}
+
+variable "cilium_helm_values" {
+  description = "Additional Cilium Helm values."
+  type        = any
+  default     = {}
+}
+
+variable "cilium_operator_replicas" {
+  description = "Number of Cilium operator replicas."
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.cilium_operator_replicas >= 1 && floor(var.cilium_operator_replicas) == var.cilium_operator_replicas
+    error_message = "Cilium operator replicas must be a positive integer."
+  }
+}
+
+variable "cilium_kube_proxy_replacement" {
+  description = "Enable Cilium kube-proxy replacement."
+  type        = bool
+  default     = true
+}
+
+variable "cilium_hubble_enabled" {
+  description = "Enable Hubble and Hubble Relay."
+  type        = bool
+  default     = false
+}
+
+variable "cilium_hubble_ui_enabled" {
+  description = "Enable Hubble UI."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.cilium_hubble_ui_enabled || var.cilium_hubble_enabled
+    error_message = "Hubble UI requires Hubble to be enabled."
+  }
+}
+
+variable "cilium_gateway_api_enabled" {
+  description = "Enable Cilium Gateway API support."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.cilium_gateway_api_enabled || var.cilium_kube_proxy_replacement
+    error_message = "Cilium Gateway API requires kube-proxy replacement."
   }
 }

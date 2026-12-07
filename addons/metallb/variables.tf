@@ -47,15 +47,48 @@ variable "kubernetes_version" {
 
 variable "ip_address_pools" {
   description = "MetalLB IP address pools."
+
   type = map(object({
     addresses       = list(string)
     auto_assign     = optional(bool, true)
     avoid_buggy_ips = optional(bool, false)
   }))
+
   default = {}
+
   validation {
-    condition     = alltrue([for pool in values(var.ip_address_pools) : length(pool.addresses) > 0])
+    condition = alltrue([
+      for pool in values(var.ip_address_pools) :
+      length(pool.addresses) > 0
+    ])
+
     error_message = "Each MetalLB pool must contain at least one address or range."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for pool in values(var.ip_address_pools) : [
+        for address in pool.addresses :
+        can(cidrhost(address, 0)) || try(
+          length(split("-", address)) == 2 &&
+          (
+            (
+              can(cidrnetmask("${split("-", address)[0]}/32")) &&
+              can(cidrnetmask("${split("-", address)[1]}/32"))
+            ) ||
+            (
+              strcontains(split("-", address)[0], ":") &&
+              strcontains(split("-", address)[1], ":") &&
+              can(cidrhost("${split("-", address)[0]}/128", 0)) &&
+              can(cidrhost("${split("-", address)[1]}/128", 0))
+            )
+          ),
+          false
+        )
+      ]
+    ]))
+
+    error_message = "MetalLB pool addresses must be valid IPv4 or IPv6 CIDRs or IP ranges with matching address families."
   }
 }
 
