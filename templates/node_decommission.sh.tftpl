@@ -13,75 +13,175 @@ NODE_IP="${node_ip}"
 NODE_ROLE="${node_role}"
 CLUSTER_NAME="${cluster_name}"
 CONTROL_PLANE_IPS="${control_plane_ips}"
-LOCK_DIR="$PWD/.terraform/decommission-$CLUSTER_NAME.lock"
+
+LOCK_DIR="$PWD/.terraform/decommission-locks"
+LEGACY_LOCK="$PWD/.terraform/decommission-$CLUSTER_NAME.lock"
+LOCK_FILE="$LOCK_DIR/$CLUSTER_NAME.lock"
 LOCK_TIMEOUT=1800
 LOCK_INTERVAL=2
 LOG_FILE="$PWD/decommission-$NODE_NAME.log"
 TEMP_DIR=""
+OWNER_FILE=""
 LOCK_ACQUIRED=false
 LOCK_TOKEN="$(date +%s)-$$-$RANDOM-$RANDOM"
 LOCK_HOST="$(hostname)"
-OWNER_FILE="$LOCK_DIR/owner"
-log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] [$NODE_NAME] $*"; }
+
+log() {
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] [$NODE_NAME] $*"
+}
+
 cleanup() {
     local rc=$?
+
     trap - EXIT
-    if [[ -n "$TEMP_DIR" ]]; then rm -rf "$TEMP_DIR" || rc=1; fi
-    if [[ "$LOCK_ACQUIRED" == true ]]; then
-        if [[ -f "$OWNER_FILE" ]] && grep -Fxq "token=$LOCK_TOKEN" "$OWNER_FILE"; then
-            log "Decommission lock releasing"
-            if ! rm -f "$OWNER_FILE" || ! rmdir "$LOCK_DIR"; then
-                log "ERROR: Failed to release lock; manual inspection required"
-                rc=1
-            fi
-        else
-            log "ERROR: Lock ownership not confirmed; leaving lock untouched"
+    trap '' INT TERM
+
+    if [[ -n "$TEMP_DIR" ]]; then
+        rm -rf "$TEMP_DIR" || rc=1
+    fi
+
+    if [[ -f "$LOCK_FILE" && ! -L "$LOCK_FILE" ]] &&
+        grep -Fxq "token=$LOCK_TOKEN" "$LOCK_FILE"; then
+
+        log "Decommission lock releasing"
+
+        if ! rm -f "$LOCK_FILE"; then
+            log "ERROR: Failed to release lock; manual inspection required"
             rc=1
         fi
+
+    elif [[ "$LOCK_ACQUIRED" == true ]]; then
+        log "ERROR: Lock ownership not confirmed; leaving lock untouched"
+        rc=1
     fi
+
+    if [[ -n "$OWNER_FILE" ]]; then
+        rm -f "$OWNER_FILE" || rc=1
+    fi
+
     exit "$rc"
 }
+
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
 exec >> "$LOG_FILE" 2>&1
+
 log "DECOMMISSION START"
-mkdir -p "$(dirname "$LOCK_DIR")"
-log "Waiting for decommission lock: $LOCK_DIR"
+
+if [[ -e "$LEGACY_LOCK" || -L "$LEGACY_LOCK" ]]; then
+    log "ERROR: Legacy decommission lock detected: $LEGACY_LOCK"
+    log "Verify all decommission processes before manually removing it"
+    exit 1
+fi
+
+mkdir -p "$LOCK_DIR"
+
+OWNER_FILE="$(mktemp "$LOCK_DIR/.owner.XXXXXXXX")"
+
+if ! printf 'token=%s\npid=%s\nhostname=%s\nnode=%s\nvm_id=%s\ncreated_at=%s\n' \
+    "$LOCK_TOKEN" \
+    "$$" \
+    "$LOCK_HOST" \
+    "$NODE_NAME" \
+    "$VM_ID" \
+    "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" > "$OWNER_FILE"; then
+
+    log "ERROR: Cannot write lock ownership metadata"
+    exit 1
+fi
+
+log "Waiting for decommission lock: $LOCK_FILE"
+
 START_TIME=$SECONDS
 NEXT_REPORT=0
-while ! mkdir "$LOCK_DIR" 2>/dev/null; do
+
+while true; do
+    if [[ -e "$LEGACY_LOCK" || -L "$LEGACY_LOCK" ]]; then
+        log "ERROR: Legacy decommission lock detected"
+        exit 1
+    fi
+
+    if [[ -L "$LOCK_FILE" || -d "$LOCK_FILE" ]]; then
+        log "ERROR: Unexpected lock file type; manual inspection required"
+        exit 1
+    fi
+
+    if ln "$OWNER_FILE" "$LOCK_FILE" 2>/dev/null; then
+        LOCK_ACQUIRED=true
+
+        if [[ -f "$LOCK_FILE" && ! -L "$LOCK_FILE" ]] &&
+            grep -Fxq "token=$LOCK_TOKEN" "$LOCK_FILE"; then
+            break
+        fi
+
+        log "ERROR: Lock ownership verification failed"
+        exit 1
+    fi
+
+    if [[ ! -e "$LOCK_FILE" ]]; then
+        if ln "$OWNER_FILE" "$LOCK_FILE" 2>/dev/null; then
+            LOCK_ACQUIRED=true
+
+            if [[ -f "$LOCK_FILE" && ! -L "$LOCK_FILE" ]] &&
+                grep -Fxq "token=$LOCK_TOKEN" "$LOCK_FILE"; then
+                break
+            fi
+
+            log "ERROR: Lock ownership verification failed"
+            exit 1
+        fi
+
+        if [[ ! -e "$LOCK_FILE" ]]; then
+            log "ERROR: Unable to create hard-link lock"
+            exit 1
+        fi
+    fi
+
     elapsed=$((SECONDS - START_TIME))
+
     if (( elapsed >= LOCK_TIMEOUT )); then
         log "ERROR: Lock acquisition timeout; inspect owner and running processes"
         exit 1
     fi
+
     if (( elapsed >= NEXT_REPORT )); then
         log "Waiting for lock ($elapsed seconds)"
-        if [[ -f "$OWNER_FILE" ]]; then
-            cat "$OWNER_FILE" || true
-            owner_pid="$(sed -n 's/^pid=//p' "$OWNER_FILE" 2>/dev/null || true)"
-            owner_host="$(sed -n 's/^hostname=//p' "$OWNER_FILE" 2>/dev/null || true)"
-            if [[ "$owner_host" == "$LOCK_HOST" && "$owner_pid" =~ ^[1-9][0-9]*$ ]]; then
-                if ! kill -0 "$owner_pid" 2>/dev/null; then
-                    log "WARNING: Lock owner PID is not reachable; possible stale lock"
-                    log "ERROR: Verify all decommission processes before manually removing lock"
-                    exit 1
+
+        if [[ -f "$LOCK_FILE" && ! -L "$LOCK_FILE" ]]; then
+            owner_metadata="$(cat "$LOCK_FILE" 2>/dev/null || true)"
+
+            if [[ -n "$owner_metadata" ]]; then
+                printf '%s\n' "$owner_metadata"
+
+                owner_pid="$(printf '%s\n' "$owner_metadata" | sed -n 's/^pid=//p')"
+                owner_host="$(printf '%s\n' "$owner_metadata" | sed -n 's/^hostname=//p')"
+
+                if [[ "$owner_host" == "$LOCK_HOST" &&
+                    "$owner_pid" =~ ^[1-9][0-9]*$ ]]; then
+
+                    if ! kill -0 "$owner_pid" 2>/dev/null &&
+                        [[ -f "$LOCK_FILE" && ! -L "$LOCK_FILE" ]] &&
+                        [[ "$(cat "$LOCK_FILE" 2>/dev/null || true)" == "$owner_metadata" ]]; then
+                        log "WARNING: Lock owner PID is not reachable; possible stale lock"
+                        log "ERROR: Verify all decommission processes before manually removing lock"
+                        exit 1
+                    fi
                 fi
+            else
+                log "WARNING: Lock owner metadata unavailable; lock will not be removed automatically"
             fi
-        else
-            log "WARNING: Lock owner metadata unavailable; lock will not be removed automatically"
         fi
+
         NEXT_REPORT=$((elapsed + 10))
     fi
+
     sleep "$LOCK_INTERVAL"
 done
-LOCK_ACQUIRED=true
-if ! printf 'token=%s\npid=%s\nhostname=%s\nnode=%s\nvm_id=%s\ncreated_at=%s\n' "$LOCK_TOKEN" "$$" "$LOCK_HOST" "$NODE_NAME" "$VM_ID" "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" > "$OWNER_FILE"; then
-    log "ERROR: Cannot write lock ownership metadata"
-    exit 1
-fi
+
 log "Lock acquired"
+
 TEMP_DIR="$(mktemp -d)"
 printf '%s' "$TALOSCONFIG_CONTENT" > "$TEMP_DIR/talosconfig"
 printf '%s' "$KUBECONFIG_CONTENT" > "$TEMP_DIR/kubeconfig"
@@ -277,5 +377,7 @@ for attempt in 1 2 3; do
 done
 [[ "$shutdown_confirmed" == true ]] || fail "Shutdown not confirmed; inspect VM power state in vCenter before retrying"
 log "Talos shutdown command completed"
+log "Waiting 15 seconds for guest power-off stabilization"
+sleep 15
 if [[ "$NODE_ROLE" == controlplane && "$LAST_MEMBER" == false ]]; then wait_for_survivors; fi
 log "DECOMMISSION FINISHED"
