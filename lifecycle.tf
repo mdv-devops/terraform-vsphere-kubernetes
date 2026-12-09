@@ -456,3 +456,24 @@ resource "terraform_data" "decommission_journal" {
     }
   }
 }
+
+resource "terraform_data" "cni_guard" {
+  input = var.cni
+
+  lifecycle {
+    ignore_changes = [input]
+
+    postcondition {
+      condition = self.input == var.cni
+
+      error_message = <<-EOT
+        Changing the CNI of an existing cluster is not supported.
+
+        Current cluster CNI: ${self.input}
+        Requested CNI: ${var.cni}
+
+        Destroy and recreate the cluster to change the CNI.
+      EOT
+    }
+  }
+}
