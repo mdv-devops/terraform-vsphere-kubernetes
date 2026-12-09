@@ -300,6 +300,7 @@ resource "terraform_data" "control_plane_decommission" {
         vm_id                                 = vsphere_virtual_machine.this[each.key].id
         node_name                             = each.key
         node_ip                               = split("/", each.value.ip_address)[0]
+        journal_id                            = terraform_data.decommission_journal[each.key].id
         node_role                             = "controlplane"
         cluster_name                          = var.cluster_name
 
@@ -368,6 +369,7 @@ resource "terraform_data" "worker_decommission" {
         node_drain_delete_emptydir_data_guard = var.node_drain_delete_emptydir_data_guard
         vm_id                                 = vsphere_virtual_machine.this[each.key].id
         node_name                             = each.key
+        journal_id                            = ""
         node_ip                               = split("/", each.value.ip_address)[0]
         node_role                             = "worker"
         cluster_name                          = var.cluster_name
@@ -422,5 +424,32 @@ resource "terraform_data" "worker_decommission" {
     interpreter = [self.input.bash_interpreter, "-c"]
 
     command = "if [ -f 'decommission-${self.input.name}.log' ]; then cat 'decommission-${self.input.name}.log' && rm -f 'decommission-${self.input.name}.log'; fi"
+  }
+}
+
+resource "terraform_data" "decommission_journal" {
+  for_each = local.control_plane_nodes
+
+  input = {
+    bash_interpreter = var.bash_interpreter
+  }
+
+  provisioner "local-exec" {
+    when        = destroy
+    interpreter = [self.input.bash_interpreter, "-c"]
+
+    command = <<-EOT
+      set -euo pipefail
+
+      for journal in ".terraform/decommission-$JOURNAL_ID-"*.members ".terraform/decommission-$JOURNAL_ID-"*.members.tmp; do
+        [[ -e "$journal" ]] || continue
+        printf 'Removing decommission journal: %s\n' "$journal"
+        rm -f -- "$journal"
+      done
+    EOT
+
+    environment = {
+      JOURNAL_ID = self.id
+    }
   }
 }

@@ -43,4 +43,7 @@ resource "vsphere_virtual_machine" "this" {
   }
   wait_for_guest_net_timeout = 0
   wait_for_guest_ip_timeout  = 0
+  depends_on = [
+    terraform_data.decommission_journal
+  ]
 }

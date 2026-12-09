@@ -20,6 +20,7 @@ LOCK_FILE="$LOCK_DIR/$CLUSTER_NAME.lock"
 LOCK_TIMEOUT=1800
 LOCK_INTERVAL=2
 LOG_FILE="$PWD/decommission-$NODE_NAME.log"
+JOURNAL_ID="${journal_id}"
 TEMP_DIR=""
 OWNER_FILE=""
 LOCK_ACQUIRED=false
@@ -284,7 +285,7 @@ check_etcd_before_leave() {
     log "Etcd pre-leave checks passed"
 }
 fail() { log "ERROR: $*"; exit 1; }
-JOURNAL="$PWD/.terraform/decommission-$CLUSTER_NAME-$NODE_NAME-$NODE_IP-$VM_ID.members"
+JOURNAL="$PWD/.terraform/decommission-$JOURNAL_ID-$CLUSTER_NAME-$NODE_NAME-$NODE_IP-$VM_ID.members"
 verify_survivors() {
     local expected="$1" endpoint actual id name ip learner
     while read -r id name ip learner; do
