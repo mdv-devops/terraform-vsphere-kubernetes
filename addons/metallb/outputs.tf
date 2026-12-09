@@ -30,4 +30,5 @@ output "config_patches" {
       manifest   = join("\n---\n", concat(local.pool_manifests, local.advertisement_manifests))
     })
   ] : []) : []
+  sensitive = true
 }
