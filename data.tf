@@ -1,4 +1,3 @@
-
 data "vsphere_datacenter" "this" {
   name = var.vsphere_datacenter
 }
@@ -94,12 +93,31 @@ locals {
           allowedKubernetesNamespaces = [
             "kube-system"
           ]
-        }),
+        })
+      ] : [],
+
+      node.role == "controlplane" && var.cni == "flannel" ? [
         yamlencode({
           apiVersion  = "v1alpha1"
           kind        = "KubeFlannelCNIConfig"
           backendType = "vxlan"
           backendPort = var.flannel_backend_port
+        })
+      ] : [],
+
+      node.role == "controlplane" && var.cni == "cilium" ? [
+        yamlencode({
+          apiVersion = "v1alpha1"
+          kind       = "KubeFlannelCNIConfig"
+          "$patch"   = "delete"
+        })
+      ] : [],
+
+      node.role == "controlplane" && var.cni == "cilium" && var.cilium_kube_proxy_replacement ? [
+        yamlencode({
+          apiVersion = "v1alpha1"
+          kind       = "KubeProxyConfig"
+          enabled    = false
         })
       ] : []
     )
@@ -132,6 +150,8 @@ data "talos_machine_configuration" "this" {
   config_patches = concat(
     local.initial_config_patches[each.key],
     each.value.role == "controlplane" ? concat(
+      module.gateway_api.config_patches,
+      module.cilium.config_patches,
       module.talos_ccm.config_patches,
       module.metrics_server.config_patches,
       module.cert_manager.config_patches,

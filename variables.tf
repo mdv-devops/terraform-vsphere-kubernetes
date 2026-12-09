@@ -329,6 +329,18 @@ variable "metallb_l2_advertisements" {
   }
 }
 
+#======= Kubernetes Gateway API ========
+variable "gateway_api_version" {
+  description = "Gateway API CRDs version."
+  type        = string
+  default     = "v1.6.3"
+
+  validation {
+    condition     = can(regex("^v[0-9]+\\.[0-9]+\\.[0-9]+$", var.gateway_api_version))
+    error_message = "Gateway API version must use the vX.Y.Z format."
+  }
+}
+
 #=============== Cilium ===============
 
 variable "cni" {
@@ -345,7 +357,7 @@ variable "cni" {
 variable "cilium_helm_version" {
   description = "Cilium Helm chart version."
   type        = string
-  default     = "1.20.4"
+  default     = "1.20.5"
 }
 
 variable "cilium_helm_values" {
@@ -374,13 +386,13 @@ variable "cilium_kube_proxy_replacement" {
 variable "cilium_hubble_enabled" {
   description = "Enable Hubble and Hubble Relay."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "cilium_hubble_ui_enabled" {
   description = "Enable Hubble UI."
   type        = bool
-  default     = false
+  default     = true
 
   validation {
     condition     = !var.cilium_hubble_ui_enabled || var.cilium_hubble_enabled
@@ -391,7 +403,7 @@ variable "cilium_hubble_ui_enabled" {
 variable "cilium_gateway_api_enabled" {
   description = "Enable Cilium Gateway API support."
   type        = bool
-  default     = false
+  default     = true
 
   validation {
     condition     = !var.cilium_gateway_api_enabled || var.cilium_kube_proxy_replacement

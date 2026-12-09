@@ -196,11 +196,14 @@ resource "terraform_data" "sync_manifests" {
     var.talos_version,
 
     nonsensitive(sha256(jsonencode({
+      gateway_api  = module.gateway_api.config_patches
       ccm          = module.talos_ccm.config_patches
       kubelet      = module.talos_ccm.kubelet_config_patches
       metrics      = module.metrics_server.config_patches
       cert_manager = module.cert_manager.config_patches
       metallb      = module.metallb.config_patches
+      cilium       = module.cilium.config_patches
+      cni          = var.cni
       flannel      = var.flannel_backend_port
     })))
   ]
