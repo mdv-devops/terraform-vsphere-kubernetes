@@ -91,7 +91,13 @@ talosctl --endpoints 192.168.43.10 --nodes 192.168.43.10 health --control-plane-
 
 Настройте статические IP, шлюзы, DNS и NTP для своей инфраструктуры. VIP Kubernetes API (`control_plane_vip`) должен быть свободен и доступен в выбранной сети. Для доступа к Talos API используйте реальные адреса control-plane, а не Kubernetes VIP.
 
-В качестве CNI устанавливается Flannel.
+По умолчанию модуль использует Flannel (`cni = "flannel"`). В `terraform.tfvars.example` приведена готовая конфигурация Cilium (`cni = "cilium"`). Для использования Flannel удалите или закомментируйте всю секцию CNI до первого развёртывания.
+
+**Смена CNI после развёртывания запрещена.** Для выбора другого CNI полностью удалите кластер с исходной конфигурацией CNI, затем создайте новый.
+
+При выборе Cilium по умолчанию включены kube-proxy replacement, Hubble, Hubble Relay, Hubble UI и Gateway API controller. Подробнее: [Cilium](../../addons/cilium/README.ru.md).
+
+Gateway API CRD устанавливаются независимо от CNI. При Flannel контроллер Gateway API устанавливается отдельно, если он необходим. Подробнее: [Gateway API](../../addons/gateway-api/README.ru.md).
 
 ```hcl
 ipv6_enabled = false
@@ -102,7 +108,7 @@ ipv6_enabled = false
 <a id="kubernetes-addons"></a>
 ## Дополнения Kubernetes
 
-Дополнения развёртываются через inline-манифесты Talos из Helm-чартов, без отдельных Terraform Helm releases. Настройка выполняется в `terraform.tfvars`.
+Дополнения развёртываются через inline-манифесты Talos из Helm-чартов или опубликованных YAML-манифестов, без отдельных Terraform Helm releases. Настройка выполняется в `terraform.tfvars`.
 
 | Дополнение | В HA-примере |
 |---|---|
@@ -110,6 +116,8 @@ ipv6_enabled = false
 | [Metrics Server](../../addons/metrics-server/README.ru.md) | `true` |
 | [cert-manager](../../addons/cert-manager/README.ru.md) | `false` |
 | [MetalLB](../../addons/metallb/README.ru.md) | `false` |
+| [Cilium](../../addons/cilium/README.ru.md) | `cni = "cilium"` |
+| [Gateway API](../../addons/gateway-api/README.ru.md) | Всегда |
 
 <a id="lifecycle-configuration"></a>
 ## Настройка жизненного цикла

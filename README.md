@@ -24,7 +24,8 @@ Terraform module for deploying and managing Talos Linux Kubernetes clusters on V
 - Guarded full cluster destruction.
 - Static networking, Kubernetes API VIP and configurable primary-interface IPv6.
 - Configurable VM resources, CPU Hot Add and Memory Hot Add.
-- Flannel CNI, integrated addons and initial Deployment rebalance.
+- Flannel or Cilium CNI with protection against changes after deployment.
+- Gateway API CRDs, integrated addons and initial Deployment rebalance.
 - Generated kubeconfig and talosconfig outputs.
 
 ## Requirements
@@ -53,6 +54,8 @@ terraform plan
 terraform apply
 ```
 
+The module defaults to Flannel. The HA example includes Cilium settings; remove or comment out the CNI section before initial deployment to use Flannel. Changing the CNI of an existing cluster is not supported.
+
 Export cluster credentials:
 
 ```bash
@@ -79,6 +82,8 @@ See the [deployment guide](examples/ha-cluster/README.md#deployment) for details
 | [Metrics Server](addons/metrics-server/README.md) | `true` |
 | [cert-manager](addons/cert-manager/README.md) | `false` |
 | [MetalLB](addons/metallb/README.md) | `false` |
+| [Cilium](addons/cilium/README.md) | When `cni = "cilium"` |
+| [Gateway API](addons/gateway-api/README.md) | Always |
 
 ## Configuration
 

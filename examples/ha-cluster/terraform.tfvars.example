@@ -152,6 +152,39 @@ metallb_l2_advertisements = {}
 #   }
 # }
 
+# =============================================================================
+# Container Network Interface (CNI)
+# =============================================================================
+
+# Flannel is used by default.
+# The configuration below enables Cilium with Hubble and Gateway API support.
+# To use Flannel instead, remove or comment out this entire CNI section.
+#
+# Changing the CNI of an existing cluster is not supported.
+# To change the CNI, destroy and recreate the cluster.
+
+cni                           = "cilium"
+cilium_helm_version           = "1.20.5"
+cilium_operator_replicas      = 2
+cilium_kube_proxy_replacement = true
+cilium_hubble_enabled         = true
+cilium_hubble_ui_enabled      = true
+cilium_gateway_api_enabled    = true
+cilium_helm_values            = {}
+
+# Hubble UI requires Hubble to be enabled.
+# Cilium Gateway API requires kube-proxy replacement.
+
+# =============================================================================
+# Kubernetes Gateway API
+# =============================================================================
+
+# Gateway API CRDs are always installed, regardless of the selected CNI.
+# With Flannel, a Gateway API controller must be installed separately.
+# With Cilium, the built-in Gateway API controller is enabled by default.
+
+gateway_api_version = "v1.6.3"
+
 # Initial addon rebalance
 rebalance_addons_enabled = true
 rebalance_addons_timeout = "300s"
