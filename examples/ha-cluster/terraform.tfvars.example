@@ -166,10 +166,6 @@ metallb_l2_advertisements = {}
 cni                           = "cilium"
 cilium_helm_version           = "1.20.5"
 cilium_operator_replicas      = 2
-cilium_kube_proxy_replacement = true
-cilium_hubble_enabled         = true
-cilium_hubble_ui_enabled      = true
-cilium_gateway_api_enabled    = true
 cilium_helm_values            = {}
 
 # Hubble UI requires Hubble to be enabled.
