@@ -55,6 +55,19 @@ module "kubernetes" {
   metallb_ip_address_pools  = var.metallb_ip_address_pools
   metallb_l2_advertisements = var.metallb_l2_advertisements
 
+  # Kubernetes Gateway API
+  gateway_api_version = var.gateway_api_version
+
+  # Cilium
+  cni                           = var.cni
+  cilium_helm_version           = var.cilium_helm_version
+  cilium_helm_values            = var.cilium_helm_values
+  cilium_operator_replicas      = var.cilium_operator_replicas
+  cilium_kube_proxy_replacement = var.cilium_kube_proxy_replacement
+  cilium_hubble_enabled         = var.cilium_hubble_enabled
+  cilium_hubble_ui_enabled      = var.cilium_hubble_ui_enabled
+  cilium_gateway_api_enabled    = var.cilium_gateway_api_enabled
+
   # Initial addon rebalance
   rebalance_addons_enabled = var.rebalance_addons_enabled
   rebalance_addons_timeout = var.rebalance_addons_timeout

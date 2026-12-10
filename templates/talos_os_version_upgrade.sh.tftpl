@@ -12,6 +12,9 @@ WORKERS="${worker_ips}"
 UPGRADE_PHASE="${upgrade_phase}"
 DETECT_SCRIPT="${detect_script_path}"
 
+NODE_WAIT_ATTEMPTS=180
+NODE_WAIT_INTERVAL=10
+
 SCHEMATIC="376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba"
 INSTALLER_IMAGE="factory.talos.dev/vmware-installer/$SCHEMATIC:$TARGET_VERSION"
 
@@ -157,13 +160,23 @@ check_version_direction() {
 
 wait_node_ready() {
   local name="$1" attempt ready
-  for attempt in $(seq 1 60); do
+
+  for attempt in $(seq 1 "$NODE_WAIT_ATTEMPTS"); do
     ready="$(kubectl --kubeconfig "$KUBECONFIG" --request-timeout=5s get node "$name" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || true)"
-    if [[ "$ready" == True ]]; then return 0; fi
-    echo "Waiting for $name Ready ($attempt/60)..."
-    sleep 10
+
+    if [[ "$ready" == True ]]; then
+      return 0
+    fi
+
+    echo "Waiting for $name Ready ($attempt/$NODE_WAIT_ATTEMPTS)..."
+    sleep "$NODE_WAIT_INTERVAL"
   done
+
   echo "ERROR: $name did not become Ready" >&2
+
+  kubectl --kubeconfig "$KUBECONFIG" --request-timeout=10s get nodes -o wide >&2 || true
+  kubectl --kubeconfig "$KUBECONFIG" --request-timeout=10s get pods -A -o wide >&2 || true
+
   return 1
 }
 
@@ -199,7 +212,7 @@ wait_for_nodes_ready() {
   for node in $CONTROL_PLANES $WORKERS; do
     name=""
 
-    for attempt in $(seq 1 60); do
+    for attempt in $(seq 1 "$NODE_WAIT_ATTEMPTS"); do
       name="$(get_kubernetes_node "$node" 2>/dev/null || true)"
 
       if [[ -n "$name" ]]; then
@@ -207,18 +220,19 @@ wait_for_nodes_ready() {
         break
       fi
 
-      echo "Waiting for node $node to register ($attempt/60)..."
-      sleep 10
+      echo "Waiting for node $node to register ($attempt/$NODE_WAIT_ATTEMPTS)..."
+      sleep "$NODE_WAIT_INTERVAL"
     done
 
     if [[ -z "$name" ]]; then
-      echo "ERROR: Kubernetes node $node did not register within 10 minutes" >&2
+      echo "ERROR: Kubernetes node $node did not register within the retry limit" >&2
+      kubectl --kubeconfig "$KUBECONFIG" --request-timeout=10s get nodes -o wide >&2 || true
       return 1
     fi
 
     echo "Waiting for node $name to become Ready..."
 
-    wait_node_ready "$name"
+    wait_node_ready "$name" || return 1
   done
 
   echo "All expected Kubernetes nodes are Ready"

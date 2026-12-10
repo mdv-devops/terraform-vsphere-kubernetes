@@ -9,4 +9,5 @@ output "config_patches" {
       manifest   = data.helm_template.this[0].manifest
     })
   ] : []
+  sensitive = true
 }

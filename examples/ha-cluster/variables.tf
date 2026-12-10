@@ -267,3 +267,58 @@ variable "metallb_l2_advertisements" {
     error_message = "L2 advertisements must reference pools defined in ip_address_pools."
   }
 }
+
+#======= Kubernetes Gateway API ========
+
+variable "gateway_api_version" {
+  description = "Gateway API CRDs version."
+  type        = string
+  default     = "v1.6.3"
+
+  validation {
+    condition     = can(regex("^v[0-9]+\\.[0-9]+\\.[0-9]+$", var.gateway_api_version))
+    error_message = "Gateway API version must use the vX.Y.Z format."
+  }
+}
+
+#=============== Cilium ===============
+
+variable "cni" {
+  type    = string
+  default = "flannel"
+}
+
+variable "cilium_helm_version" {
+  type    = string
+  default = "1.20.5"
+}
+
+variable "cilium_helm_values" {
+  type    = any
+  default = {}
+}
+
+variable "cilium_operator_replicas" {
+  type    = number
+  default = 2
+}
+
+variable "cilium_kube_proxy_replacement" {
+  type    = bool
+  default = true
+}
+
+variable "cilium_hubble_enabled" {
+  type    = bool
+  default = true
+}
+
+variable "cilium_hubble_ui_enabled" {
+  type    = bool
+  default = true
+}
+
+variable "cilium_gateway_api_enabled" {
+  type    = bool
+  default = true
+}

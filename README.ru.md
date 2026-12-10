@@ -26,7 +26,8 @@ Terraform-модуль для развёртывания и управления
 - Защищённое полное удаление кластера.
 - Статическая сеть, VIP Kubernetes API и настройка IPv6 основного интерфейса.
 - Настраиваемые ресурсы VM, CPU Hot Add и Memory Hot Add.
-- Flannel CNI, интегрированные дополнения и начальное перераспределение Deployment.
+- Flannel или Cilium CNI с защитой от смены после развёртывания.
+- Gateway API CRD, интегрированные дополнения и начальное перераспределение Deployment.
 - Вывод сгенерированных kubeconfig и talosconfig.
 
 <a id="requirements"></a>
@@ -57,6 +58,8 @@ terraform plan
 terraform apply
 ```
 
+По умолчанию модуль использует Flannel. HA-пример содержит настройки Cilium; для выбора Flannel удалите или закомментируйте секцию CNI до первого развёртывания. Смена CNI существующего кластера не поддерживается.
+
 Экспортируйте конфигурации доступа к кластеру:
 
 ```bash
@@ -85,6 +88,8 @@ kubectl --kubeconfig kubeconfig get nodes
 | [Metrics Server](addons/metrics-server/README.ru.md) | `true` |
 | [cert-manager](addons/cert-manager/README.ru.md) | `false` |
 | [MetalLB](addons/metallb/README.ru.md) | `false` |
+| [Cilium](addons/cilium/README.ru.md) | При `cni = "cilium"` |
+| [Gateway API](addons/gateway-api/README.ru.md) | Всегда |
 
 <a id="configuration"></a>
 ## Конфигурация

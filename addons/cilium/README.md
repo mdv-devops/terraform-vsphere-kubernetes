@@ -1,0 +1,104 @@
+**English** | [Русский](README.ru.md)
+
+# Cilium
+
+[Module](../../README.md) · [HA cluster](../../examples/ha-cluster/README.md)
+
+## Overview
+
+Cilium is an alternative CNI for Talos Linux. Selecting Cilium disables Flannel; enabling kube-proxy replacement also disables kube-proxy. Cilium runs in `kube-system` and is deployed through Talos inline manifests. Hubble, Relay, UI and the Gateway API controller are enabled by default.
+
+## Requirements
+
+See [module requirements](../../README.md#requirements). Terraform >= 1.16.0, Helm provider ~> 3.0. Chart repository access and compatible Talos, Kubernetes and [Gateway API](../gateway-api/README.md) versions are required.
+
+## Configuration
+
+| Variable | Default | Description |
+|---|---|---|
+| `cni` | `"flannel"` | Select CNI |
+| `cilium_helm_version` | `"1.20.5"` | Chart version |
+| `cilium_operator_replicas` | `2` | Operator replicas |
+| `cilium_kube_proxy_replacement` | `true` | Replace kube-proxy |
+| `cilium_hubble_enabled` | `true` | Hubble and Relay |
+| `cilium_hubble_ui_enabled` | `true` | Hubble UI |
+| `cilium_gateway_api_enabled` | `true` | Gateway API controller |
+| `cilium_helm_values` | `{}` | Additional Helm values |
+
+Root module inputs; see [variables.tf](../../variables.tf). Hubble UI requires Hubble. The Gateway API controller requires kube-proxy replacement and an enabled L7 proxy.
+
+## Installation
+
+Before initial deployment, set the following in `terraform.tfvars`:
+
+```hcl
+cni                           = "cilium"
+cilium_helm_version           = "1.20.5"
+cilium_operator_replicas      = 2
+cilium_kube_proxy_replacement = true
+cilium_hubble_enabled         = true
+cilium_hubble_ui_enabled      = true
+cilium_gateway_api_enabled    = true
+cilium_helm_values            = {}
+```
+
+```bash
+terraform plan
+terraform apply
+```
+
+To use Flannel, remove or comment out the CNI section of the HA example before deployment.
+
+## Custom Helm Values
+
+Use `cilium_helm_values` to configure resources and metrics. Required integration settings and dedicated module inputs take precedence over corresponding Helm values. Enable ServiceMonitor only when the required CRDs are installed.
+
+```hcl
+cilium_helm_values = {
+  resources = {
+    requests = { cpu = "100m", memory = "256Mi" }
+    limits   = { cpu = "1000m", memory = "1Gi" }
+  }
+  prometheus = { enabled = true }
+  hubble = {
+    metrics = {
+      enabled           = ["dns", "drop", "tcp", "flow", "icmp", "httpV2"]
+      enableOpenMetrics = true
+      serviceMonitor    = { enabled = false }
+    }
+  }
+}
+```
+
+## Verification
+
+```bash
+kubectl get nodes
+kubectl -n kube-system get daemonset,deployment,pods -o wide
+kubectl -n kube-system exec daemonset/cilium -- cilium-dbg status
+kubectl get ciliumnodes
+kubectl get gatewayclass
+```
+
+Check agent and operator readiness, Hubble status when enabled, and the `Accepted` condition of GatewayClass `cilium` when the controller is enabled. To access the UI:
+
+```bash
+kubectl -n kube-system port-forward svc/hubble-ui 12000:80
+```
+
+Open `http://localhost:12000`.
+
+## Upgrade
+
+Check compatibility and release notes, change `cilium_helm_version`, review the plan and apply. Repeat verification. Uninterrupted availability is not guaranteed.
+
+```bash
+terraform plan
+terraform apply
+```
+
+## Uninstallation
+
+**Changing the CNI of an existing cluster is prohibited.** To switch to Flannel, perform [full cluster destruction](../../examples/ha-cluster/README.md#full-cluster-destruction) using the original CNI, then deploy a new cluster.
+
+Disabling only the controller with `cilium_gateway_api_enabled = false` does not remove the shared Gateway API CRDs. Gateways, routes and generated LoadBalancer Services may remain, and their statuses may become stale. Traffic through the disabled controller will no longer be served.

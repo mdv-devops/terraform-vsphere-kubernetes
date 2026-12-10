@@ -84,7 +84,13 @@ Set `bootstrap_node_name` to the full name of the initial control-plane node. Do
 
 Configure static IP addresses, gateways, DNS and NTP servers for your environment. The Kubernetes API VIP (`control_plane_vip`) must be unused and reachable on the selected network. Use actual control-plane addresses for Talos API access, not the Kubernetes VIP.
 
-Flannel is deployed as the cluster CNI.
+The module defaults to Flannel (`cni = "flannel"`). The `terraform.tfvars.example` file includes a ready-to-use Cilium configuration (`cni = "cilium"`). To use Flannel, remove or comment out the entire CNI section before initial deployment.
+
+**Changing the CNI after deployment is prohibited.** To select another CNI, fully destroy the cluster using its original CNI configuration, then deploy a new cluster.
+
+With Cilium, kube-proxy replacement, Hubble, Hubble Relay, Hubble UI and the Gateway API controller are enabled by default. See [Cilium](../../addons/cilium/README.md).
+
+Gateway API CRDs are installed regardless of the CNI. With Flannel, install a separate Gateway API controller if needed. See [Gateway API](../../addons/gateway-api/README.md).
 
 ```hcl
 ipv6_enabled = false
@@ -94,7 +100,7 @@ This disables IPv6 on the configured primary Talos network interface only. Loopb
 
 ## Kubernetes addons
 
-Addons are deployed through Talos inline manifests rendered from Helm charts, without separate Terraform Helm releases. Configure them in `terraform.tfvars`.
+Addons are deployed through Talos inline manifests rendered from Helm charts or obtained from published YAML manifests, without separate Terraform Helm releases. Configure them in `terraform.tfvars`.
 
 | Addon | HA example |
 |---|---|
@@ -102,6 +108,8 @@ Addons are deployed through Talos inline manifests rendered from Helm charts, wi
 | [Metrics Server](../../addons/metrics-server/README.md) | `true` |
 | [cert-manager](../../addons/cert-manager/README.md) | `false` |
 | [MetalLB](../../addons/metallb/README.md) | `false` |
+| [Cilium](../../addons/cilium/README.md) | `cni = "cilium"` |
+| [Gateway API](../../addons/gateway-api/README.md) | Always |
 
 ## Lifecycle configuration
 

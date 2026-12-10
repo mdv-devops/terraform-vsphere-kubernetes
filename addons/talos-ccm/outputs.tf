@@ -24,4 +24,5 @@ output "kubelet_config_patches" {
       }
     })
   ] : []
+  sensitive = true
 }

@@ -18,4 +18,5 @@ output "config_patches" {
       ])
     })
   ] : []
+  sensitive = true
 }
