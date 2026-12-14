@@ -6,7 +6,6 @@ output "nodes" {
       id         = vm.id
       uuid       = vm.uuid
       role       = local.nodes[name].role
-      pool       = local.nodes[name].pool
       ip_address = split("/", local.nodes[name].ip_address)[0]
     }
   }

@@ -82,9 +82,7 @@ talosctl --endpoints 192.168.43.10 --nodes 192.168.43.10 health --control-plane-
 
 Настройте `control_plane_nodepools` и `worker_nodepools` в `terraform.tfvars`. Каждая группа содержит имя, параметры CPU и Memory Hot Add и карту узлов. Для каждого узла задаются CPU, память, размер диска, статический IP, шлюз и DNS-серверы.
 
-Имена VM формируются по шаблону `<nodepool-name>-<node-name>`, например `talos-control-plane-1` или `talos-worker-1`.
-
-Укажите полное имя первого control-plane в `bootstrap_node_name`. Не меняйте его без необходимости после bootstrap. Для HA предпочтительны три control-plane.
+Имена VM формируются по шаблону `<cluster-name>-<node-name>`, например `talos-kubernetes-control-plane-1` или `talos-kubernetes-worker-1`.
 
 <a id="networking"></a>
 ## Сеть

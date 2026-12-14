@@ -127,11 +127,54 @@ data "helm_template" "this" {
         exclusive = true
       }
 
+      prometheus = {
+        enabled = var.prometheus_enabled
+
+        serviceMonitor = {
+          enabled        = var.prometheus_enabled
+          trustCRDsExist = var.prometheus_enabled
+        }
+      }
+
+      envoy = {
+        prometheus = {
+          enabled = var.prometheus_enabled
+
+          serviceMonitor = {
+            enabled = var.prometheus_enabled
+          }
+        }
+      }
+
+      operator = {
+        prometheus = {
+          enabled = var.prometheus_enabled
+
+          serviceMonitor = {
+            enabled = var.prometheus_enabled
+          }
+        }
+      }
+
       hubble = {
         enabled = var.hubble_enabled
 
+        metrics = {
+          serviceMonitor = {
+            enabled = var.prometheus_enabled && var.hubble_enabled
+          }
+        }
+
         relay = {
           enabled = var.hubble_enabled
+
+          prometheus = {
+            enabled = var.prometheus_enabled && var.hubble_enabled
+
+            serviceMonitor = {
+              enabled = var.prometheus_enabled && var.hubble_enabled
+            }
+          }
         }
 
         ui = {

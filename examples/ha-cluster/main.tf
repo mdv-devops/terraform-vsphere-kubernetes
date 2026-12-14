@@ -15,14 +15,13 @@ module "kubernetes" {
   vsphere_folder        = var.vsphere_folder
   talos_template_name   = var.talos_template_name
 
-  cluster_name        = var.cluster_name
-  control_plane_vip   = var.control_plane_vip
-  cluster_endpoint    = "https://${var.control_plane_vip}:6443"
-  talos_version       = var.talos_version
-  kubernetes_version  = var.kubernetes_version
-  ntp_servers         = var.ntp_servers
-  bootstrap_node_name = var.bootstrap_node_name
-  ipv6_enabled        = var.ipv6_enabled
+  cluster_name       = var.cluster_name
+  control_plane_vip  = var.control_plane_vip
+  cluster_endpoint   = "https://${var.control_plane_vip}:6443"
+  talos_version      = var.talos_version
+  kubernetes_version = var.kubernetes_version
+  ntp_servers        = var.ntp_servers
+  ipv6_enabled       = var.ipv6_enabled
 
   # Node pools
   control_plane_nodepools = var.control_plane_nodepools
@@ -67,6 +66,11 @@ module "kubernetes" {
   cilium_hubble_enabled         = var.cilium_hubble_enabled
   cilium_hubble_ui_enabled      = var.cilium_hubble_ui_enabled
   cilium_gateway_api_enabled    = var.cilium_gateway_api_enabled
+
+  # Prometheus
+  prometheus_enabled      = var.prometheus_enabled
+  prometheus_helm_version = var.prometheus_helm_version
+  prometheus_helm_values  = var.prometheus_helm_values
 
   # Initial addon rebalance
   rebalance_addons_enabled = var.rebalance_addons_enabled

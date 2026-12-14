@@ -76,9 +76,7 @@ Adjust all addresses and explicit node lists to match your current topology.
 
 Configure `control_plane_nodepools` and `worker_nodepools` in `terraform.tfvars`. Each pool has a name, CPU and memory Hot Add settings, and a map of nodes. Each node defines CPU, memory, disk size, static IP, gateway and DNS servers.
 
-VM names follow `<nodepool-name>-<node-name>`, for example `talos-control-plane-1` or `talos-worker-1`.
-
-Set `bootstrap_node_name` to the full name of the initial control-plane node. Do not change it casually after bootstrap. Prefer three control-plane nodes for HA.
+VM names follow `<cluster-name>-<node-name>`, for example `talos-kubernetes-control-plane-1` or `talos-kubernetes-worker-1`.
 
 ## Networking
 

@@ -55,3 +55,9 @@ variable "kubernetes_version" {
   description = "Target Kubernetes version used for Helm chart rendering."
   type        = string
 }
+
+variable "prometheus_enabled" {
+  description = "Enable Prometheus metrics and ServiceMonitor for cert-manager."
+  type        = bool
+  default     = false
+}

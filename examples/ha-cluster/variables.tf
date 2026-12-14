@@ -60,7 +60,6 @@ variable "control_plane_nodepools" {
   description = "Control plane node pools configuration."
 
   type = list(object({
-    name                   = string
     cpu_hot_add_enabled    = optional(bool, true)
     memory_hot_add_enabled = optional(bool, true)
 
@@ -79,7 +78,6 @@ variable "worker_nodepools" {
   description = "Worker node pools configuration."
 
   type = list(object({
-    name                   = string
     cpu_hot_add_enabled    = optional(bool, true)
     memory_hot_add_enabled = optional(bool, true)
 
@@ -98,10 +96,6 @@ variable "ntp_servers" {
   default = [
     ""
   ]
-}
-variable "bootstrap_node_name" {
-  type    = string
-  default = ""
 }
 variable "ipv6_enabled" {
   description = "Enable IPv6 networking on Talos nodes."
@@ -321,4 +315,21 @@ variable "cilium_hubble_ui_enabled" {
 variable "cilium_gateway_api_enabled" {
   type    = bool
   default = true
+}
+
+#========== Prometheus ==========
+
+variable "prometheus_enabled" {
+  type    = bool
+  default = false
+}
+
+variable "prometheus_helm_version" {
+  type    = string
+  default = "94.6.0"
+}
+
+variable "prometheus_helm_values" {
+  type    = any
+  default = {}
 }

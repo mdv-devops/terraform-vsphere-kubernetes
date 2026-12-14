@@ -6,4 +6,5 @@ module "cert_manager" {
   replicas           = var.cert_manager_replicas
   helm_values        = var.cert_manager_helm_values
   kubernetes_version = var.kubernetes_version
+  prometheus_enabled = var.prometheus_enabled
 }
