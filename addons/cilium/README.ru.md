@@ -14,6 +14,8 @@ Cilium — альтернативный CNI для Talos Linux. При его в
 
 См. [требования модуля](../../README.ru.md#requirements). Terraform >= 1.16.0, Helm provider ~> 3.0. Необходим доступ к репозиторию чарта и совместимые версии Talos, Kubernetes и [Gateway API](../gateway-api/README.ru.md).
 
+OCI-репозиторий чарта: `oci://quay.io/cilium/charts`.
+
 <a id="configuration"></a>
 ## Конфигурация
 
@@ -56,7 +58,7 @@ terraform apply
 <a id="custom-helm-values"></a>
 ## Дополнительные Helm values
 
-Используйте `cilium_helm_values` для настройки ресурсов и метрик. Обязательные настройки интеграции и отдельные параметры модуля имеют приоритет над соответствующими Helm values. ServiceMonitor включайте только при наличии необходимых CRD.
+Используйте `cilium_helm_values` для настройки ресурсов и метрик. Обязательные настройки интеграции и отдельные параметры модуля имеют приоритет над соответствующими Helm values.
 
 ```hcl
 cilium_helm_values = {
@@ -64,15 +66,26 @@ cilium_helm_values = {
     requests = { cpu = "100m", memory = "256Mi" }
     limits   = { cpu = "1000m", memory = "1Gi" }
   }
-  prometheus = { enabled = true }
   hubble = {
     metrics = {
       enabled           = ["dns", "drop", "tcp", "flow", "icmp", "httpV2"]
       enableOpenMetrics = true
-      serviceMonitor    = { enabled = false }
     }
   }
 }
+```
+
+<a id="monitoring"></a>
+## Мониторинг
+
+Модуль управляет метриками и ресурсами ServiceMonitor для агентов Cilium, Envoy и operator через `prometheus_enabled`. ServiceMonitor метрик Hubble и мониторинг Relay дополнительно требуют `cilium_hubble_enabled = true`. Набор метрик Hubble задаётся через `cilium_helm_values`; параметры интеграции мониторинга управляются модулем.
+
+Подробнее: [Prometheus](../prometheus/README.ru.md).
+
+При включённом Prometheus проверьте ServiceMonitor и состояние соответствующих targets в Prometheus:
+
+```bash
+kubectl -n kube-system get servicemonitor
 ```
 
 <a id="verification"></a>

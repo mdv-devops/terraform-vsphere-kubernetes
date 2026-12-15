@@ -23,6 +23,15 @@ data "vsphere_virtual_machine" "this" {
 }
 
 locals {
+  prometheus_operator_crds_config_patches = var.prometheus_operator_crds_enabled ? [
+    yamlencode({
+      apiVersion = "v1alpha1"
+      kind       = "KubeExternalManifestConfig"
+      name       = "prometheus-operator-crds"
+      url        = "https://github.com/prometheus-operator/prometheus-operator/releases/download/${var.prometheus_operator_crds_version}/stripped-down-crds.yaml"
+    })
+  ] : []
+
   initial_config_patches = {
     for name, node in local.nodes :
     name => concat(
@@ -119,7 +128,9 @@ locals {
           kind       = "KubeProxyConfig"
           enabled    = false
         })
-      ] : []
+      ] : [],
+
+      node.role == "controlplane" ? module.prometheus.control_plane_config_patches : []
     )
   }
 }
@@ -155,7 +166,9 @@ data "talos_machine_configuration" "this" {
       module.talos_ccm.config_patches,
       module.metrics_server.config_patches,
       module.cert_manager.config_patches,
-      module.metallb.config_patches
+      module.metallb.config_patches,
+      local.prometheus_operator_crds_config_patches,
+      module.prometheus.config_patches
     ) : []
   )
 }

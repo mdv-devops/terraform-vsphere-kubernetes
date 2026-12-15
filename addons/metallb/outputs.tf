@@ -19,7 +19,7 @@ output "config_patches" {
             }
           }
         }),
-        data.helm_template.this[0].manifest
+        local.helm_manifest
       ])
     })
     ], length(concat(local.pool_manifests, local.advertisement_manifests)) > 0 ? [
@@ -30,5 +30,6 @@ output "config_patches" {
       manifest   = join("\n---\n", concat(local.pool_manifests, local.advertisement_manifests))
     })
   ] : []) : []
+
   sensitive = true
 }

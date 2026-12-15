@@ -31,7 +31,7 @@ variable "namespace" {
 variable "repository" {
   description = "Cilium Helm chart repository."
   type        = string
-  default     = "https://helm.cilium.io/"
+  default     = "oci://quay.io/cilium/charts"
 }
 
 variable "chart" {
@@ -88,4 +88,10 @@ variable "gateway_api_enabled" {
     condition     = !var.gateway_api_enabled || var.kube_proxy_replacement
     error_message = "Cilium Gateway API requires kube-proxy replacement."
   }
+}
+
+variable "prometheus_enabled" {
+  description = "Enable Prometheus ServiceMonitors for Cilium components."
+  type        = bool
+  default     = false
 }

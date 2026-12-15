@@ -73,3 +73,9 @@ variable "helm_values" {
     }
   }
 }
+
+variable "prometheus_enabled" {
+  description = "Enable Prometheus ServiceMonitor for Metrics Server."
+  type        = bool
+  default     = false
+}

@@ -361,7 +361,6 @@ done
 if [[ "$NEEDS_UPGRADE" == "false" ]]; then
   if [[ "$UPGRADE_PHASE" == post ]]; then
     wait_for_nodes_ready
-    check_health
   fi
   echo "SKIP: All nodes already run Talos $TARGET_VERSION"
   exit 0

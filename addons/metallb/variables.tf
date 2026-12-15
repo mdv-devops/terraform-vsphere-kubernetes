@@ -116,3 +116,21 @@ variable "l2_advertisements" {
     error_message = "L2 advertisements must reference pools defined in ip_address_pools."
   }
 }
+
+variable "prometheus_enabled" {
+  description = "Enable Prometheus monitoring for MetalLB."
+  type        = bool
+  default     = false
+}
+
+variable "prometheus_namespace" {
+  description = "Namespace of the Prometheus instance."
+  type        = string
+  default     = ""
+}
+
+variable "prometheus_service_account" {
+  description = "Service account used by Prometheus to scrape MetalLB metrics."
+  type        = string
+  default     = ""
+}

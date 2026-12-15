@@ -74,11 +74,9 @@ Adjust all addresses and explicit node lists to match your current topology.
 
 ## Nodepools
 
-Configure `control_plane_nodepools` and `worker_nodepools` in `terraform.tfvars`. Each pool has a name, CPU and memory Hot Add settings, and a map of nodes. Each node defines CPU, memory, disk size, static IP, gateway and DNS servers.
+Configure `control_plane_nodepools` and `worker_nodepools` in `terraform.tfvars`. Each pool has CPU and memory Hot Add settings, and a map of nodes. Each node defines CPU, memory, disk size, static IP, gateway and DNS servers.
 
-VM names follow `<nodepool-name>-<node-name>`, for example `talos-control-plane-1` or `talos-worker-1`.
-
-Set `bootstrap_node_name` to the full name of the initial control-plane node. Do not change it casually after bootstrap. Prefer three control-plane nodes for HA.
+VM names follow `<cluster-name>-<node-name>`, for example `talos-kubernetes-control-plane-1` or `talos-kubernetes-worker-1`.
 
 ## Networking
 
@@ -100,7 +98,7 @@ This disables IPv6 on the configured primary Talos network interface only. Loopb
 
 ## Kubernetes addons
 
-Addons are deployed through Talos inline manifests rendered from Helm charts or obtained from published YAML manifests, without separate Terraform Helm releases. Configure them in `terraform.tfvars`.
+Most addons are managed through Talos manifests. Prometheus is installed as a separate Terraform Helm release after prerequisite reconciliation. Prometheus Operator CRDs are managed separately and enabled by default. Configure addons in `terraform.tfvars`.
 
 | Addon | HA example |
 |---|---|
@@ -110,6 +108,16 @@ Addons are deployed through Talos inline manifests rendered from Helm charts or 
 | [MetalLB](../../addons/metallb/README.md) | `false` |
 | [Cilium](../../addons/cilium/README.md) | `cni = "cilium"` |
 | [Gateway API](../../addons/gateway-api/README.md) | Always |
+| [Prometheus](../../addons/prometheus/README.md) | `false` |
+
+To enable monitoring, add to `terraform.tfvars`:
+
+```hcl
+prometheus_enabled = true
+prometheus_helm_version = "94.6.0"
+```
+
+Review the plan and apply. Set additional chart values through `prometheus_helm_values`. Grafana is disabled by default. See [Prometheus](../../addons/prometheus/README.md).
 
 ## Lifecycle configuration
 
@@ -126,7 +134,7 @@ Apply guard changes separately before removing nodes, because destroy-time hooks
 
 ## Initial Deployment rebalance
 
-After bootstrap and manifest reconciliation, the module waits for all expected nodes to become Ready and sequentially restarts Deployments with at least two replicas across all namespaces. Each rollout must complete before the next starts; a final Talos health check is performed. DaemonSets, StatefulSets, Jobs and static pods are not restarted.
+After bootstrap, manifest reconciliation and installation of Prometheus (if enabled), the module waits for all expected nodes to become Ready and sequentially restarts Deployments with at least two replicas across all namespaces. Each rollout must complete before the next starts; a final Talos health check is performed. DaemonSets, StatefulSets, Jobs and static pods are not restarted.
 
 | Variable | Default | Description |
 |---|---|---|
@@ -217,6 +225,8 @@ Before either upgrade, verify version compatibility, cluster health and backups.
 Full destruction skips normal workload drain and permits shutdown of the last etcd member. Do not use the disabled guard for ordinary scaling or targeted destruction. Passing the variable only to the destroy command is insufficient: the guard must first be applied to state.
 
 Verify that `terraform state list` is empty and the cluster VMs are absent in vCenter. Restore `cluster_destroy_guard = true` before deploying another cluster.
+
+If vSphere provider 2.12.0 reports a `Powered off` error during VM deletion, retain the logs, inspect VM power state and Terraform state, then review a new full destroy plan. Do not power on VMs or remove state entries to bypass the error.
 
 ## Useful commands
 

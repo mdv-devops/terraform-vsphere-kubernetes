@@ -33,30 +33,42 @@ data "helm_template" "this" {
     yamlencode({
       replicaCount = var.replicas
       affinity     = local.affinity.controller
+
       webhook = {
         replicaCount = var.replicas
         affinity     = local.affinity.webhook
       }
+
       cainjector = {
         replicaCount = var.replicas
         affinity     = local.affinity.cainjector
       }
-      prometheus = {
-        enabled = true
-        servicemonitor = {
-          enabled = false
-        }
-      }
     }),
+
     yamlencode(var.helm_values),
+
     yamlencode({
       namespace = var.namespace
+
       crds = {
         enabled = true
         keep    = true
       }
+
       startupapicheck = {
         enabled = false
+      }
+
+      prometheus = {
+        enabled = var.prometheus_enabled
+
+        servicemonitor = {
+          enabled = var.prometheus_enabled
+        }
+
+        podmonitor = {
+          enabled = false
+        }
       }
     })
   ]

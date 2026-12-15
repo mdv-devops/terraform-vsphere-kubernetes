@@ -7,7 +7,7 @@
 <a id="overview"></a>
 ## Описание
 
-Управляет сертификатами через Deployment controller, webhook и cainjector в namespace `cert-manager`. CRD устанавливаются автоматически; Helm startup API check отключён. Метрики Prometheus по умолчанию включены, ServiceMonitor отключён.
+Управляет сертификатами через Deployment controller, webhook и cainjector в namespace `cert-manager`. CRD устанавливаются автоматически; Helm startup API check отключён.
 
 Манифесты Helm применяются через Talos inline manifests. Preferred pod anti-affinity не гарантирует размещение реплик на разных узлах.
 
@@ -15,6 +15,8 @@
 ## Требования
 
 См. [требования модуля](../../README.ru.md#requirements). Terraform >= 1.16.0, Helm provider ~> 3.0. Необходим доступ к репозиторию чарта. Версия Kubernetes передаётся при рендеринге чарта; проверяйте совместимость выбранной версии.
+
+OCI-репозиторий чарта: `oci://quay.io/jetstack/charts`.
 
 <a id="configuration"></a>
 ## Конфигурация
@@ -47,7 +49,7 @@ terraform apply
 <a id="custom-helm-values"></a>
 ## Дополнительные Helm values
 
-`cert_manager_helm_values` позволяет переопределять реплики, affinity и настройки мониторинга. Namespace, `crds.enabled=true`, `crds.keep=true` и `startupapicheck.enabled=false` принудительно сохраняются.
+`cert_manager_helm_values` позволяет переопределять реплики и affinity. Namespace, `crds.enabled=true`, `crds.keep=true` и `startupapicheck.enabled=false` принудительно сохраняются.
 
 ```hcl
 cert_manager_helm_values = {
@@ -56,6 +58,19 @@ cert_manager_helm_values = {
     limits   = { cpu = "500m", memory = "256Mi" }
   }
 }
+```
+
+<a id="monitoring"></a>
+## Мониторинг
+
+Модуль управляет `prometheus.enabled` и `prometheus.servicemonitor.enabled` через `prometheus_enabled`. Оба параметра включаются вместе с Prometheus и отключаются в противном случае.
+
+Подробнее: [Prometheus](../prometheus/README.ru.md).
+
+При включённом Prometheus проверьте ServiceMonitor и состояние соответствующих targets в Prometheus:
+
+```bash
+kubectl -n cert-manager get servicemonitor
 ```
 
 <a id="verification"></a>

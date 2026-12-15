@@ -57,10 +57,6 @@ variable "talos_machine_configuration_apply_mode" {
     error_message = "Apply mode must be auto, no_reboot, or staged."
   }
 }
-variable "bootstrap_node_name" {
-  description = "Full control-plane node name (pool name + hyphen + node key); keep stable after bootstrap"
-  type        = string
-}
 variable "control_plane_vip" {
   description = "Virtual IP address for the Kubernetes API"
   type        = string
@@ -68,7 +64,6 @@ variable "control_plane_vip" {
 }
 variable "control_plane_nodepools" {
   type = list(object({
-    name                   = string
     cpu_hot_add_enabled    = optional(bool, false)
     memory_hot_add_enabled = optional(bool, false)
     nodes = map(object({
@@ -87,7 +82,6 @@ variable "control_plane_nodepools" {
 }
 variable "worker_nodepools" {
   type = list(object({
-    name                   = string
     cpu_hot_add_enabled    = optional(bool, false)
     memory_hot_add_enabled = optional(bool, false)
     nodes = map(object({
@@ -409,4 +403,38 @@ variable "cilium_gateway_api_enabled" {
     condition     = !var.cilium_gateway_api_enabled || var.cilium_kube_proxy_replacement
     error_message = "Cilium Gateway API requires kube-proxy replacement."
   }
+}
+
+#=============== Prometheus ===============
+
+variable "prometheus_enabled" {
+  description = "Enable kube-prometheus-stack"
+  type        = bool
+  default     = false
+}
+
+variable "prometheus_helm_version" {
+  description = "Version of the kube-prometheus-stack Helm chart"
+  type        = string
+  default     = "94.6.0"
+}
+
+variable "prometheus_helm_values" {
+  description = "Additional Helm values for kube-prometheus-stack"
+  type        = any
+  default     = {}
+}
+
+#============= Prometheus CRDS =============
+
+variable "prometheus_operator_crds_enabled" {
+  description = "Enable Prometheus Operator CRDs."
+  type        = bool
+  default     = true
+}
+
+variable "prometheus_operator_crds_version" {
+  description = "Version of Prometheus Operator CRDs."
+  type        = string
+  default     = "v0.95.2"
 }

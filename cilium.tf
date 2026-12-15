@@ -10,4 +10,5 @@ module "cilium" {
   hubble_enabled         = var.cilium_hubble_enabled
   hubble_ui_enabled      = var.cilium_hubble_ui_enabled
   gateway_api_enabled    = var.cilium_gateway_api_enabled
+  prometheus_enabled     = var.prometheus_enabled
 }

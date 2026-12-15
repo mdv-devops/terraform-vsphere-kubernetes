@@ -14,7 +14,6 @@ cluster_name        = "talos-kubernetes"
 control_plane_vip   = "192.168.43.20"
 talos_version       = "v1.14.6"
 kubernetes_version  = "v1.37.0"
-bootstrap_node_name = "talos-control-plane-1"
 
 # Enable or disable IPv6 on the primary network interface.
 # Set to false for IPv4-only environments where IPv6
@@ -29,7 +28,6 @@ ipv6_enabled = true
 # =============================================================================
 
 control_plane_nodepools = [{
-  name                   = "talos"
   cpu_hot_add_enabled    = true
   memory_hot_add_enabled = true
 
@@ -66,7 +64,6 @@ control_plane_nodepools = [{
 # =============================================================================
 
 worker_nodepools = [{
-  name                   = "talos"
   cpu_hot_add_enabled    = true
   memory_hot_add_enabled = true
 

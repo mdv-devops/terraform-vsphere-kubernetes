@@ -42,7 +42,7 @@ variable "namespace" {
 variable "repository" {
   description = "cert-manager Helm chart repository"
   type        = string
-  default     = "https://charts.jetstack.io"
+  default     = "oci://quay.io/jetstack/charts"
 }
 
 variable "chart" {
@@ -54,4 +54,10 @@ variable "chart" {
 variable "kubernetes_version" {
   description = "Target Kubernetes version used for Helm chart rendering."
   type        = string
+}
+
+variable "prometheus_enabled" {
+  description = "Enable Prometheus metrics and ServiceMonitor for cert-manager."
+  type        = bool
+  default     = false
 }

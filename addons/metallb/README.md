@@ -74,6 +74,18 @@ metallb_helm_values = {
 }
 ```
 
+## Monitoring
+
+When `prometheus_enabled = true`, the module enables ServiceMonitor and configures RBAC for the Prometheus ServiceAccount. PodMonitor, scrape annotations and the chart-provided PrometheusRule are disabled by the module.
+
+See [Prometheus](../prometheus/README.md).
+
+With Prometheus enabled, verify ServiceMonitor resources and the corresponding targets in Prometheus:
+
+```bash
+kubectl -n metallb-system get servicemonitor
+```
+
 ## Verification
 
 ```bash

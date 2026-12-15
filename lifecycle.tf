@@ -196,15 +196,17 @@ resource "terraform_data" "sync_manifests" {
     var.talos_version,
 
     nonsensitive(sha256(jsonencode({
-      gateway_api  = module.gateway_api.config_patches
-      ccm          = module.talos_ccm.config_patches
-      kubelet      = module.talos_ccm.kubelet_config_patches
-      metrics      = module.metrics_server.config_patches
-      cert_manager = module.cert_manager.config_patches
-      metallb      = module.metallb.config_patches
-      cilium       = module.cilium.config_patches
-      cni          = var.cni
-      flannel      = var.flannel_backend_port
+      gateway_api              = module.gateway_api.config_patches
+      ccm                      = module.talos_ccm.config_patches
+      kubelet                  = module.talos_ccm.kubelet_config_patches
+      metrics                  = module.metrics_server.config_patches
+      cert_manager             = module.cert_manager.config_patches
+      metallb                  = module.metallb.config_patches
+      cilium                   = module.cilium.config_patches
+      prometheus_operator_crds = local.prometheus_operator_crds_config_patches
+      prometheus               = module.prometheus.config_patches
+      cni                      = var.cni
+      flannel                  = var.flannel_backend_port
     })))
   ]
 
@@ -283,7 +285,10 @@ resource "terraform_data" "rebalance_addons" {
     command     = "if [ -f kubernetes-rebalance-addons.log ]; then cat kubernetes-rebalance-addons.log && rm -f kubernetes-rebalance-addons.log; fi"
   }
 
-  depends_on = [terraform_data.sync_manifests]
+  depends_on = [
+    terraform_data.sync_manifests,
+    helm_release.prometheus
+  ]
 }
 
 resource "terraform_data" "control_plane_decommission" {
