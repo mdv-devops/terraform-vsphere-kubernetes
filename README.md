@@ -84,6 +84,9 @@ See the [deployment guide](examples/ha-cluster/README.md#deployment) for details
 | [MetalLB](addons/metallb/README.md) | `false` |
 | [Cilium](addons/cilium/README.md) | When `cni = "cilium"` |
 | [Gateway API](addons/gateway-api/README.md) | Always |
+| [Prometheus](addons/prometheus/README.md) | `false` |
+
+Most addons are managed through Talos manifests. Prometheus is installed as a separate Terraform Helm release after prerequisite reconciliation. Prometheus Operator CRDs are managed separately and enabled by default.
 
 ## Configuration
 

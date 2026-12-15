@@ -43,6 +43,18 @@ terraform apply
 
 The root module does not expose custom Helm values. The child module accepts `helm_values`; its final `args` value is controlled by `kubelet_insecure_tls`.
 
+## Monitoring
+
+When `prometheus_enabled = true`, the module enables the Metrics Server monitoring endpoint and ServiceMonitor. Prometheus monitoring is separate from the resource metrics API used by `kubectl top` and HPA.
+
+See [Prometheus](../prometheus/README.md).
+
+With Prometheus enabled, verify ServiceMonitor resources and the corresponding targets in Prometheus:
+
+```bash
+kubectl -n kube-system get servicemonitor
+```
+
 ## Verification
 
 ```bash

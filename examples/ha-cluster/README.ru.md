@@ -80,7 +80,7 @@ talosctl --endpoints 192.168.43.10 --nodes 192.168.43.10 health --control-plane-
 <a id="nodepools"></a>
 ## Группы узлов
 
-Настройте `control_plane_nodepools` и `worker_nodepools` в `terraform.tfvars`. Каждая группа содержит имя, параметры CPU и Memory Hot Add и карту узлов. Для каждого узла задаются CPU, память, размер диска, статический IP, шлюз и DNS-серверы.
+Настройте `control_plane_nodepools` и `worker_nodepools` в `terraform.tfvars`. Каждая группа содержит параметры CPU и Memory Hot Add и карту узлов. Для каждого узла задаются CPU, память, размер диска, статический IP, шлюз и DNS-серверы.
 
 Имена VM формируются по шаблону `<cluster-name>-<node-name>`, например `talos-kubernetes-control-plane-1` или `talos-kubernetes-worker-1`.
 
@@ -106,7 +106,7 @@ ipv6_enabled = false
 <a id="kubernetes-addons"></a>
 ## Дополнения Kubernetes
 
-Дополнения развёртываются через inline-манифесты Talos из Helm-чартов или опубликованных YAML-манифестов, без отдельных Terraform Helm releases. Настройка выполняется в `terraform.tfvars`.
+Большинство дополнений управляется через манифесты Talos. Prometheus устанавливается отдельным Terraform Helm release после синхронизации необходимых ресурсов. CRD Prometheus Operator управляются отдельно и по умолчанию включены. Настройка выполняется в `terraform.tfvars`.
 
 | Дополнение | В HA-примере |
 |---|---|
@@ -116,6 +116,16 @@ ipv6_enabled = false
 | [MetalLB](../../addons/metallb/README.ru.md) | `false` |
 | [Cilium](../../addons/cilium/README.ru.md) | `cni = "cilium"` |
 | [Gateway API](../../addons/gateway-api/README.ru.md) | Всегда |
+| [Prometheus](../../addons/prometheus/README.ru.md) | `false` |
+
+Для включения мониторинга добавьте в `terraform.tfvars`:
+
+```hcl
+prometheus_enabled = true
+prometheus_helm_version = "94.6.0"
+```
+
+Проверьте план и выполните apply. Дополнительные параметры чарта задаются через `prometheus_helm_values`. Grafana по умолчанию отключена. Подробнее: [Prometheus](../../addons/prometheus/README.ru.md).
 
 <a id="lifecycle-configuration"></a>
 ## Настройка жизненного цикла
@@ -134,7 +144,7 @@ ipv6_enabled = false
 <a id="initial-deployment-rebalance"></a>
 ## Начальное перераспределение Deployment
 
-После bootstrap и синхронизации манифестов модуль ожидает Ready всех ожидаемых узлов и последовательно перезапускает Deployment с двумя и более репликами во всех namespace. Каждый rollout должен завершиться до начала следующего; в конце выполняется Talos health. DaemonSet, StatefulSet, Job и static pods не перезапускаются.
+После bootstrap, синхронизации манифестов и установки Prometheus (если включён) модуль ожидает Ready всех ожидаемых узлов и последовательно перезапускает Deployment с двумя и более репликами во всех namespace. Каждый rollout должен завершиться до начала следующего; в конце выполняется Talos health. DaemonSet, StatefulSet, Job и static pods не перезапускаются.
 
 | Переменная | По умолчанию | Описание |
 |---|---|---|
@@ -231,6 +241,8 @@ terraform apply
 При полном удалении обычный drain workloads пропускается и разрешается выключение последнего участника etcd. Не отключайте защиту для обычного масштабирования или целевого удаления ресурсов. Передать переменную только при destroy недостаточно: сначала изменение защиты необходимо применить к state.
 
 Убедитесь, что `terraform state list` пуст и VM кластера отсутствуют в vCenter. Перед развёртыванием нового кластера верните `cluster_destroy_guard = true`.
+
+Если vSphere provider 2.12.0 возвращает ошибку `Powered off` при удалении VM, сохраните журналы, проверьте состояние VM и Terraform state, затем повторно проверьте план полного удаления. Не включайте VM вручную и не удаляйте записи state для обхода ошибки.
 
 <a id="useful-commands"></a>
 ## Полезные команды

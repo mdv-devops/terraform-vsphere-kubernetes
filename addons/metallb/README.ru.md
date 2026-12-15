@@ -79,6 +79,19 @@ metallb_helm_values = {
 }
 ```
 
+<a id="monitoring"></a>
+## Мониторинг
+
+При `prometheus_enabled = true` модуль включает ServiceMonitor и настраивает RBAC для ServiceAccount Prometheus. PodMonitor, аннотации scrape и встроенный PrometheusRule чарта отключены модулем.
+
+Подробнее: [Prometheus](../prometheus/README.ru.md).
+
+При включённом Prometheus проверьте ServiceMonitor и состояние соответствующих targets в Prometheus:
+
+```bash
+kubectl -n metallb-system get servicemonitor
+```
+
 <a id="verification"></a>
 ## Проверка
 

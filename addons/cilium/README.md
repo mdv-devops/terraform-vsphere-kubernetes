@@ -12,6 +12,8 @@ Cilium is an alternative CNI for Talos Linux. Selecting Cilium disables Flannel;
 
 See [module requirements](../../README.md#requirements). Terraform >= 1.16.0, Helm provider ~> 3.0. Chart repository access and compatible Talos, Kubernetes and [Gateway API](../gateway-api/README.md) versions are required.
 
+OCI chart repository: `oci://quay.io/cilium/charts`.
+
 ## Configuration
 
 | Variable | Default | Description |
@@ -51,7 +53,7 @@ To use Flannel, remove or comment out the CNI section of the HA example before d
 
 ## Custom Helm Values
 
-Use `cilium_helm_values` to configure resources and metrics. Required integration settings and dedicated module inputs take precedence over corresponding Helm values. Enable ServiceMonitor only when the required CRDs are installed.
+Use `cilium_helm_values` to configure resources and metrics. Required integration settings and dedicated module inputs take precedence over corresponding Helm values.
 
 ```hcl
 cilium_helm_values = {
@@ -59,15 +61,25 @@ cilium_helm_values = {
     requests = { cpu = "100m", memory = "256Mi" }
     limits   = { cpu = "1000m", memory = "1Gi" }
   }
-  prometheus = { enabled = true }
   hubble = {
     metrics = {
       enabled           = ["dns", "drop", "tcp", "flow", "icmp", "httpV2"]
       enableOpenMetrics = true
-      serviceMonitor    = { enabled = false }
     }
   }
 }
+```
+
+## Monitoring
+
+The module controls metrics and ServiceMonitor resources for Cilium agents, Envoy and the operator through `prometheus_enabled`. Hubble metrics ServiceMonitor and Relay monitoring additionally require `cilium_hubble_enabled = true`. Configure the desired Hubble metric families through `cilium_helm_values`; the module controls the monitoring integration flags.
+
+See [Prometheus](../prometheus/README.md).
+
+With Prometheus enabled, verify ServiceMonitor resources and the corresponding targets in Prometheus:
+
+```bash
+kubectl -n kube-system get servicemonitor
 ```
 
 ## Verification

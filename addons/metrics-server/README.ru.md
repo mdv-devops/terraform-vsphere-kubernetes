@@ -48,6 +48,19 @@ terraform apply
 
 Корневой модуль не предоставляет дополнительные Helm values. В дочернем модуле доступен `helm_values`; итоговый `args` определяется `kubelet_insecure_tls`.
 
+<a id="monitoring"></a>
+## Мониторинг
+
+При `prometheus_enabled = true` модуль включает endpoint мониторинга Metrics Server и ServiceMonitor. Мониторинг Prometheus не заменяет API метрик ресурсов, используемый `kubectl top` и HPA.
+
+Подробнее: [Prometheus](../prometheus/README.ru.md).
+
+При включённом Prometheus проверьте ServiceMonitor и состояние соответствующих targets в Prometheus:
+
+```bash
+kubectl -n kube-system get servicemonitor
+```
+
 <a id="verification"></a>
 ## Проверка
 

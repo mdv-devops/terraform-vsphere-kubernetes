@@ -90,6 +90,9 @@ kubectl --kubeconfig kubeconfig get nodes
 | [MetalLB](addons/metallb/README.ru.md) | `false` |
 | [Cilium](addons/cilium/README.ru.md) | При `cni = "cilium"` |
 | [Gateway API](addons/gateway-api/README.ru.md) | Всегда |
+| [Prometheus](addons/prometheus/README.ru.md) | `false` |
+
+Большинство дополнений управляется через манифесты Talos. Prometheus устанавливается отдельным Terraform Helm release после синхронизации необходимых ресурсов. CRD Prometheus Operator управляются отдельно и по умолчанию включены.
 
 <a id="configuration"></a>
 ## Конфигурация

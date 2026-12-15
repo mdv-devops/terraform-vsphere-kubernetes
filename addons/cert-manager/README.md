@@ -6,13 +6,15 @@
 
 ## Overview
 
-Manages certificates using controller, webhook and cainjector Deployments in the `cert-manager` namespace. CRDs are installed automatically; the Helm startup API check is disabled. Prometheus metrics are enabled by default, ServiceMonitor is disabled.
+Manages certificates using controller, webhook and cainjector Deployments in the `cert-manager` namespace. CRDs are installed automatically; the Helm startup API check is disabled.
 
 Helm manifests are applied through Talos inline manifests. Preferred pod anti-affinity does not guarantee separate-node placement.
 
 ## Requirements
 
 See [module requirements](../../README.md#requirements). Terraform >= 1.16.0, Helm provider ~> 3.0. Access to the chart repository is required. The target Kubernetes version is passed to chart rendering; check compatibility with the selected chart.
+
+OCI chart repository: `oci://quay.io/jetstack/charts`.
 
 ## Configuration
 
@@ -42,7 +44,7 @@ terraform apply
 
 ## Custom Helm Values
 
-`cert_manager_helm_values` can override replica counts, affinity and monitoring defaults. Namespace, `crds.enabled=true`, `crds.keep=true` and `startupapicheck.enabled=false` are enforced.
+`cert_manager_helm_values` can override replica counts and affinity. Namespace, `crds.enabled=true`, `crds.keep=true` and `startupapicheck.enabled=false` are enforced.
 
 ```hcl
 cert_manager_helm_values = {
@@ -51,6 +53,18 @@ cert_manager_helm_values = {
     limits   = { cpu = "500m", memory = "256Mi" }
   }
 }
+```
+
+## Monitoring
+
+The module controls `prometheus.enabled` and `prometheus.servicemonitor.enabled` through `prometheus_enabled`. Both are enabled when Prometheus is enabled and disabled otherwise.
+
+See [Prometheus](../prometheus/README.md).
+
+With Prometheus enabled, verify ServiceMonitor resources and the corresponding targets in Prometheus:
+
+```bash
+kubectl -n cert-manager get servicemonitor
 ```
 
 ## Verification
