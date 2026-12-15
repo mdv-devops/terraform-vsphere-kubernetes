@@ -31,7 +31,7 @@ variable "namespace" {
 variable "repository" {
   description = "Cilium Helm chart repository."
   type        = string
-  default     = "https://helm.cilium.io/"
+  default     = "oci://quay.io/cilium/charts"
 }
 
 variable "chart" {

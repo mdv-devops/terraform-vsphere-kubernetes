@@ -42,7 +42,7 @@ variable "namespace" {
 variable "repository" {
   description = "cert-manager Helm chart repository"
   type        = string
-  default     = "https://charts.jetstack.io"
+  default     = "oci://quay.io/jetstack/charts"
 }
 
 variable "chart" {
