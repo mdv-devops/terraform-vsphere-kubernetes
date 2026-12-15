@@ -44,7 +44,7 @@ else
   export KUBECONFIG="$KUBECONFIG_FILE"
 fi
 
-for tool in talosctl kubectl sed awk tr seq timeout sort grep tail; do
+for tool in talosctl kubectl sed awk tr seq timeout sort grep tail paste; do
   command -v "$tool" >/dev/null || {
     echo "ERROR: $tool not found" >&2
     exit 1
@@ -156,13 +156,21 @@ wait_for_expected_nodes() {
 }
 
 check_cluster_health() {
+  local cp_csv worker_csv
+
+  cp_csv="$(printf '%s\n' $CONTROL_PLANES | paste -sd, -)"
+  worker_csv="$(printf '%s\n' $WORKERS | paste -sd, -)"
+
   echo "Checking Talos cluster health..."
 
   talosctl \
     --talosconfig "$TALOSCONFIG" \
     --endpoints "$ENDPOINT" \
     --nodes "$ENDPOINT" \
-    health --wait-timeout 10m
+    health \
+    --control-plane-nodes "$cp_csv" \
+    --worker-nodes "$worker_csv" \
+    --wait-timeout 10m
 
   echo "Talos cluster health: OK"
 }
