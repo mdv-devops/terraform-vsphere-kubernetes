@@ -1,14 +1,13 @@
 module "prometheus" {
   source = "./addons/prometheus"
 
-  enabled              = var.prometheus_enabled
-  helm_version         = var.prometheus_helm_version
-  helm_values          = var.prometheus_helm_values
-  cluster_name         = var.cluster_name
-  kubernetes_version   = var.kubernetes_version
-  cert_manager_enabled = var.cert_manager_enabled
-  etcd_ca_cert         = base64decode(talos_machine_secrets.this.machine_secrets.certs.etcd.cert)
-  etcd_ca_key          = base64decode(talos_machine_secrets.this.machine_secrets.certs.etcd.key)
+  enabled            = var.prometheus_enabled
+  helm_version       = var.prometheus_helm_version
+  helm_values        = var.prometheus_helm_values
+  cluster_name       = var.cluster_name
+  kubernetes_version = var.kubernetes_version
+  etcd_ca_cert       = base64decode(talos_machine_secrets.this.machine_secrets.certs.etcd.cert)
+  etcd_ca_key        = base64decode(talos_machine_secrets.this.machine_secrets.certs.etcd.key)
 
   control_plane_ips = [
     for node in values(local.control_plane_nodes) : split("/", node.ip_address)[0]
@@ -20,53 +19,29 @@ module "prometheus" {
   )
 }
 
-resource "terraform_data" "prometheus_operator_restart" {
+resource "helm_release" "prometheus" {
   count = var.prometheus_enabled ? 1 : 0
 
-  provisioner "local-exec" {
-    interpreter = [var.bash_interpreter, "-c"]
+  provider = helm.cluster
 
-    command = <<-EOT
-      set -euo pipefail
-      umask 077
+  name       = module.prometheus.release_name
+  namespace  = module.prometheus.namespace
+  repository = module.prometheus.repository
+  chart      = module.prometheus.chart
+  version    = var.prometheus_helm_version
 
-      kubeconfig_file=$(mktemp)
-      trap 'rm -f "$kubeconfig_file"' EXIT
+  values = module.prometheus.helm_values
 
-      printf '%s' "$KUBECONFIG_CONTENT" > "$kubeconfig_file"
-      unset KUBECONFIG_CONTENT
+  create_namespace = false
+  skip_crds        = true
 
-      export KUBECONFIG="$kubeconfig_file"
-
-      selector="app.kubernetes.io/component=prometheus-operator,app.kubernetes.io/instance=$PROMETHEUS_RELEASE"
-
-      echo "=== Restart Prometheus Operator ==="
-
-      deployment=$(kubectl -n "$PROMETHEUS_NAMESPACE" get deployments -l "$selector" -o name)
-
-      if [[ -z "$deployment" || "$deployment" == *$'\n'* ]]; then
-        echo "ERROR: Expected exactly one Prometheus Operator deployment" >&2
-        exit 1
-      fi
-
-      echo "Deployment: $deployment"
-
-      kubectl -n "$PROMETHEUS_NAMESPACE" rollout restart "$deployment"
-      kubectl -n "$PROMETHEUS_NAMESPACE" rollout status "$deployment" --timeout=300s
-
-      echo "SUCCESS: Prometheus Operator restarted"
-    EOT
-
-    environment = {
-      KUBECONFIG_CONTENT   = talos_cluster_kubeconfig.this.kubeconfig_raw
-      PROMETHEUS_NAMESPACE = module.prometheus.namespace
-      PROMETHEUS_RELEASE   = module.prometheus.release_name
-    }
-
-    quiet = true
-  }
+  wait          = true
+  wait_for_jobs = true
+  atomic        = true
+  timeout       = 900
 
   depends_on = [
-    terraform_data.sync_manifests
+    terraform_data.sync_manifests,
+    terraform_data.worker_decommission
   ]
 }

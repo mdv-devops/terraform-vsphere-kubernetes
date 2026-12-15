@@ -285,7 +285,10 @@ resource "terraform_data" "rebalance_addons" {
     command     = "if [ -f kubernetes-rebalance-addons.log ]; then cat kubernetes-rebalance-addons.log && rm -f kubernetes-rebalance-addons.log; fi"
   }
 
-  depends_on = [terraform_data.sync_manifests]
+  depends_on = [
+    terraform_data.sync_manifests,
+    helm_release.prometheus
+  ]
 }
 
 resource "terraform_data" "control_plane_decommission" {

@@ -31,7 +31,7 @@ variable "namespace" {
 variable "repository" {
   description = "Helm chart repository"
   type        = string
-  default     = "https://prometheus-community.github.io/helm-charts"
+  default     = "oci://ghcr.io/prometheus-community/charts"
 }
 
 variable "chart" {
@@ -48,12 +48,6 @@ variable "kubernetes_version" {
 variable "cluster_name" {
   description = "Kubernetes cluster name used as a Prometheus external label."
   type        = string
-}
-
-variable "cert_manager_enabled" {
-  description = "Enable cert-manager integration for admission webhooks"
-  type        = bool
-  default     = false
 }
 
 variable "kube_proxy_enabled" {

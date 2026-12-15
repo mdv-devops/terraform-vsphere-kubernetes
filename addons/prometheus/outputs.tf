@@ -1,5 +1,5 @@
 output "config_patches" {
-  description = "Talos configuration patches for kube-prometheus-stack"
+  description = "Talos configuration patches for Prometheus prerequisites"
   sensitive   = true
 
   value = var.enabled ? [
@@ -39,9 +39,7 @@ output "config_patches" {
             "tls.crt" = base64encode(tls_locally_signed_cert.etcd_client[0].cert_pem)
             "tls.key" = base64encode(tls_private_key.etcd_client[0].private_key_pem)
           }
-        }),
-
-        data.helm_template.this[0].manifest
+        })
       ])
     })
   ] : []
@@ -89,4 +87,20 @@ output "service_account_name" {
     yamldecode(manifest).spec.serviceAccountName
     if try(yamldecode(manifest).kind == "Prometheus", false)
   ]) : ""
+}
+
+output "helm_values" {
+  description = "Rendered Helm values for kube-prometheus-stack"
+  value       = local.helm_values
+  sensitive   = true
+}
+
+output "repository" {
+  description = "Prometheus Helm chart repository"
+  value       = var.repository
+}
+
+output "chart" {
+  description = "Prometheus Helm chart name"
+  value       = var.chart
 }
