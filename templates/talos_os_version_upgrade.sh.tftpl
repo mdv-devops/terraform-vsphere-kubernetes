@@ -38,7 +38,7 @@ else
   export KUBECONFIG="$KUBECONFIG_FILE"
 fi
 
-for tool in talosctl kubectl sort awk seq timeout grep paste head; do
+for tool in talosctl kubectl sort awk seq timeout grep paste; do
   command -v "$tool" >/dev/null || {
     echo "ERROR: $tool not found" >&2
     exit 1
@@ -100,7 +100,7 @@ get_version() {
   output="$(timeout 15s talosctl --talosconfig "$TALOSCONFIG" --endpoints "$endpoints" --nodes "$node" version)" || return 1
 
   printf '%s\n' "$output" |
-    awk '/^Server:/{server=1; next} server && /Tag:/{print $2; exit}'
+    awk '/^Server:/{server=1; next} server && /Tag:/ && !found {print $2; found=1}'
 }
 
 wait_for_talos_api() {
@@ -150,7 +150,7 @@ wait_for_talos_version() {
 check_version_direction() {
   local current="$1" target="$2" first
 
-  first="$(printf '%s\n%s\n' "$current" "$target" | sort -V | head -n 1)"
+  first="$(printf '%s\n%s\n' "$current" "$target" | sort -V | awk 'NR == 1 {print}')"
 
   if [[ "$current" != "$target" && "$first" == "$target" ]]; then
     echo "ERROR: Downgrade is not allowed: $current -> $target" >&2
@@ -185,7 +185,7 @@ get_kubernetes_node() {
 
   kubectl --kubeconfig "$KUBECONFIG" --request-timeout=10s get nodes \
     -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.addresses[?(@.type=="InternalIP")].address}{"\n"}{end}' |
-    awk -v ip="$ip" '$2 == ip {print $1; exit}'
+    awk -v ip="$ip" '$2 == ip && !found {print $1; found=1}'
 }
 
 check_node_ready() {

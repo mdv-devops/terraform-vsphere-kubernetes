@@ -117,7 +117,7 @@ get_kubernetes_node() {
 
   kubectl --kubeconfig "$KUBECONFIG" --request-timeout=10s get nodes \
     -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.addresses[?(@.type=="InternalIP")].address}{"\n"}{end}' |
-    awk -v ip="$ip" '$2 == ip {print $1; exit}'
+    awk -v ip="$ip" '$2 == ip && !found {print $1; found=1}'
 }
 
 wait_for_expected_nodes() {
@@ -364,7 +364,7 @@ for attempt in 1 2 3; do
   if (( attempt == 3 )) ||
      ! grep -qi 'failed pre-pulling images' "$attempt_log" ||
      grep -Eqi '(^|[[:space:]])updating[[:space:]]|x509:|unauthorized|forbidden|authentication failed|permission denied' "$attempt_log" ||
-     ! grep -Ei 'failed to pull|error pulling|error pre-pulling' "$attempt_log" | grep -Eqi 'connection reset by peer|i/o timeout|TLS handshake timeout|temporary failure in name resolution|connection refused|unexpected EOF|network is unreachable|no route to host|host is unreachable'; then
+     ! grep -Ei 'failed to pull|error pulling|error pre-pulling' "$attempt_log" | grep -Ei 'connection reset by peer|i/o timeout|TLS handshake timeout|temporary failure in name resolution|connection refused|unexpected EOF|network is unreachable|no route to host|host is unreachable' >/dev/null; then
     echo "ERROR: Upgrade failed; automatic retry is not safe or attempts exhausted" >&2
     exit 1
   fi
