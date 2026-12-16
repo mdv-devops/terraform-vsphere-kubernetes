@@ -130,7 +130,14 @@ variable "bash_interpreter" {
   description = "Bash interpreter used by Talos lifecycle scripts"
   type        = string
   default     = "bash"
+  nullable    = false
+
+  validation {
+    condition     = trimspace(var.bash_interpreter) != ""
+    error_message = "bash_interpreter must not be empty."
+  }
 }
+
 #=============== Metrics Server ===============
 
 variable "metrics_server_enabled" {

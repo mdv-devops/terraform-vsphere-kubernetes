@@ -28,7 +28,7 @@ See the [module requirements](../../README.md#requirements). OpenSSL is addition
 
 ## vSphere preparation
 
-Provide an existing Talos VM template, datacenter, datastore, network, resource pool and VM folder. Set `vsphere_server`, `vsphere_user`, `vsphere_datacenter`, `vsphere_datastore`, `vsphere_network`, `vsphere_resource_pool`, `vsphere_folder` and `talos_template_name` in the example configuration. For Windows Git Bash, set `bash_interpreter` to the installed Bash executable if needed.
+Provide an existing Talos VM template, datacenter, datastore, network, resource pool and VM folder. Set `vsphere_server`, `vsphere_user`, `vsphere_datacenter`, `vsphere_datastore`, `vsphere_network`, `vsphere_resource_pool`, `vsphere_folder` and `talos_template_name` in the example configuration. By default, `bash_interpreter` is set to `bash`. If Bash is not available in PATH or a specific Bash installation is required, set `bash_interpreter` to the full path of the Bash executable.
 
 ## Deployment
 

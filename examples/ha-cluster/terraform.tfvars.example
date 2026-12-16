@@ -187,8 +187,17 @@ ntp_servers = [
   "ntp_servers_ips"
 ]
 
-# Windows Git Bash only
+# Bash interpreter (default: "bash").
+# Override if a specific Bash executable is required.
+#
+# Linux:
+# bash_interpreter = "/usr/bin/bash"
+#
+# macOS (Homebrew, Apple Silicon):
+# bash_interpreter = "/opt/homebrew/bin/bash"
+#
+# macOS (Homebrew, Intel):
+# bash_interpreter = "/usr/local/bin/bash"
+#
+# Windows (Git Bash):
 # bash_interpreter = "C:/Program Files/Git/bin/bash.exe"
-
-# Do not store the vSphere password in this file.
-# Set it through TF_VAR_vsphere_password instead.

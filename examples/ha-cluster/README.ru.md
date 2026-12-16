@@ -31,7 +31,7 @@
 <a id="vsphere-preparation"></a>
 ## Подготовка vSphere
 
-Подготовьте существующий шаблон Talos VM, datacenter, datastore, сеть, resource pool и папку VM. Укажите `vsphere_server`, `vsphere_user`, `vsphere_datacenter`, `vsphere_datastore`, `vsphere_network`, `vsphere_resource_pool`, `vsphere_folder` и `talos_template_name` в конфигурации примера. Для Windows Git Bash при необходимости задайте путь к Bash через `bash_interpreter`.
+Подготовьте существующий шаблон Talos VM, datacenter, datastore, сеть, resource pool и папку VM. Укажите `vsphere_server`, `vsphere_user`, `vsphere_datacenter`, `vsphere_datastore`, `vsphere_network`, `vsphere_resource_pool`, `vsphere_folder` и `talos_template_name` в конфигурации примера. По умолчанию `bash_interpreter` имеет значение `bash`. Если Bash недоступен в PATH или требуется использовать конкретную установку Bash, укажите полный путь к исполняемому файлу через `bash_interpreter`.
 
 <a id="deployment"></a>
 ## Развёртывание

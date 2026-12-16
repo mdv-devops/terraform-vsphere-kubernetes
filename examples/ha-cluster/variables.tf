@@ -12,9 +12,15 @@ variable "vsphere_server" {
   default = ""
 }
 variable "bash_interpreter" {
-  description = "Set this value if using Windows Git Bash"
+  description = "Bash interpreter used by Talos lifecycle scripts"
   type        = string
-  default     = ""
+  default     = "bash"
+  nullable    = false
+
+  validation {
+    condition     = trimspace(var.bash_interpreter) != ""
+    error_message = "bash_interpreter must not be empty."
+  }
 }
 variable "vsphere_datacenter" {
   type    = string
