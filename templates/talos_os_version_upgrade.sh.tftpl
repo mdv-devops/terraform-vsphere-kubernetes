@@ -3,7 +3,9 @@ set -euo pipefail
 umask 077
 
 LOG_FILE="$PWD/talos-os-upgrade-${upgrade_phase}.log"
-exec > >(tee "$LOG_FILE") 2>&1
+exec > "$LOG_FILE" 2>&1
+chmod 600 "$LOG_FILE"
+STARTED_AT=$SECONDS
 
 ENDPOINTS="${endpoints}"
 TARGET_VERSION="${talos_version}"
@@ -118,7 +120,9 @@ wait_for_talos_api() {
       return 0
     fi
 
-    echo "Waiting for Talos API on $node ($attempt/60)..."
+    if (( attempt == 1 || attempt % 6 == 0 )); then
+      echo "Waiting for Talos API on $node ($attempt/60)..."
+    fi
     sleep 10
   done
 
@@ -139,7 +143,9 @@ wait_for_talos_version() {
       return 0
     fi
 
-    echo "Waiting for $node ($attempt/60), reported: $${actual:-unavailable}"
+    if (( attempt == 1 || attempt % 6 == 0 )); then
+      echo "Waiting for $node ($attempt/60), reported: $${actual:-unavailable}"
+    fi
     sleep 10
   done
 
@@ -165,10 +171,13 @@ wait_node_ready() {
     ready="$(kubectl --kubeconfig "$KUBECONFIG" --request-timeout=5s get node "$name" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || true)"
 
     if [[ "$ready" == True ]]; then
+      echo "Kubernetes node $name: Ready"
       return 0
     fi
 
-    echo "Waiting for $name Ready ($attempt/$NODE_WAIT_ATTEMPTS)..."
+    if (( attempt == 1 || attempt % 6 == 0 )); then
+      echo "Waiting for $name Ready ($attempt/$NODE_WAIT_ATTEMPTS)..."
+    fi
     sleep "$NODE_WAIT_INTERVAL"
   done
 
@@ -220,7 +229,9 @@ wait_for_nodes_ready() {
         break
       fi
 
-      echo "Waiting for node $node to register ($attempt/$NODE_WAIT_ATTEMPTS)..."
+      if (( attempt == 1 || attempt % 6 == 0 )); then
+        echo "Waiting for node $node to register ($attempt/$NODE_WAIT_ATTEMPTS)..."
+      fi
       sleep "$NODE_WAIT_INTERVAL"
     done
 
@@ -264,16 +275,24 @@ check_health() {
 
   echo "Checking cluster health..."
 
-  local cp_csv worker_csv
+  local cp_csv worker_csv health_log rc
   cp_csv="$(printf '%s\n' $CONTROL_PLANES | paste -sd, -)"
   worker_csv="$(printf '%s\n' $WORKERS | paste -sd, -)"
-  talos --endpoints "$endpoints" --nodes "$health_node" health --control-plane-nodes "$cp_csv" --worker-nodes "$worker_csv" --wait-timeout 10m
+  health_log="$TEMP_DIR/health.log"
 
-  echo "Cluster health: OK"
+  if talos --endpoints "$endpoints" --nodes "$health_node" health --control-plane-nodes "$cp_csv" --worker-nodes "$worker_csv" --wait-timeout 10m > "$health_log" 2>&1; then
+    echo "Cluster health: OK"
+  else
+    rc=$?
+    echo "ERROR: Cluster health check failed (exit $rc)" >&2
+    cat "$health_log" >&2
+    return "$rc"
+  fi
 }
 
 upgrade_node() {
   local node="$1" role="$2" endpoints current
+  local started_at=$SECONDS elapsed upgrade_log
 
   endpoints="$(get_endpoints "$node")"
 
@@ -293,11 +312,13 @@ upgrade_node() {
   check_version_direction "$current" "$TARGET_VERSION"
   check_health "$node"
 
-  echo "Upgrading $node with $INSTALLER_IMAGE..."
+  echo "Upgrading $node to $TARGET_VERSION..."
+  upgrade_log="$TEMP_DIR/upgrade.log"
 
-  if ! talos --endpoints "$endpoints" --nodes "$node" upgrade --image "$INSTALLER_IMAGE" --wait --timeout 30m; then
-    echo "Upgrade RPC failed; checking whether the requested upgrade completed before considering any further action..."
+  if ! talos --endpoints "$endpoints" --nodes "$node" upgrade --image "$INSTALLER_IMAGE" --wait --timeout 30m > "$upgrade_log" 2>&1; then
+    echo "WARN: Upgrade RPC failed; checking actual node version..."
     wait_for_talos_version "$node" "$endpoints" || {
+      cat "$upgrade_log" >&2
       echo "ERROR: Upgrade outcome uncertain; refusing to resend upgrade RPC" >&2
       return 1
     }
@@ -308,7 +329,8 @@ upgrade_node() {
   check_node_ready "$node"
   check_health "$node"
 
-  echo "SUCCESS: $node is running $TARGET_VERSION"
+  elapsed=$((SECONDS - started_at))
+  printf 'SUCCESS: %s is running %s (duration: %dm%02ds)\n' "$node" "$TARGET_VERSION" "$((elapsed / 60))" "$((elapsed % 60))"
 }
 
 source "$DETECT_SCRIPT"
@@ -327,7 +349,8 @@ echo "Cluster state: $CLUSTER_STATE"
 echo "Upgrade phase: $UPGRADE_PHASE"
 
 if [[ "$UPGRADE_PHASE" == "pre" && "$CLUSTER_STATE" == "NEW" ]]; then
-  echo "SKIP: New cluster, pre-upgrade not required"
+  elapsed=$((SECONDS - STARTED_AT))
+  echo "SKIP: New cluster, pre-upgrade not required (duration: $((elapsed / 60))m$((elapsed % 60))s)"
   exit 0
 fi
 
@@ -362,7 +385,8 @@ if [[ "$NEEDS_UPGRADE" == "false" ]]; then
   if [[ "$UPGRADE_PHASE" == post ]]; then
     wait_for_nodes_ready
   fi
-  echo "SKIP: All nodes already run Talos $TARGET_VERSION"
+  elapsed=$((SECONDS - STARTED_AT))
+  echo "SKIP: All nodes already run Talos $TARGET_VERSION (duration: $((elapsed / 60))m$((elapsed % 60))s)"
   exit 0
 fi
 
@@ -389,4 +413,5 @@ done
 
 check_health
 
-echo "SUCCESS: All nodes are running Talos $TARGET_VERSION"
+elapsed=$((SECONDS - STARTED_AT))
+printf 'SUCCESS: All nodes are running Talos %s (duration: %dm%02ds)\n' "$TARGET_VERSION" "$((elapsed / 60))" "$((elapsed % 60))"

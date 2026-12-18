@@ -3,7 +3,9 @@ set -euo pipefail
 umask 077
 
 LOG_FILE="$PWD/kubernetes-node-cleanup.log"
-exec > >(tee "$LOG_FILE") 2>&1
+exec > "$LOG_FILE" 2>&1
+chmod 600 "$LOG_FILE"
+LOG_STARTED_AT=$SECONDS
 
 EXPECTED_NODES="${expected_nodes}"
 TALOS_ENDPOINT="${endpoint}"
@@ -26,30 +28,55 @@ wait_for_kubernetes_api() {
   local timeout=600
   local interval=10
   local deadline=$((SECONDS + timeout))
-  local response
+  local started_at=$SECONDS
+  local response=""
+  local attempt=0
 
   echo "Waiting for Kubernetes API..."
 
   while (( SECONDS < deadline )); do
+    attempt=$((attempt + 1))
+
     if response="$(kubectl --kubeconfig "$KUBECONFIG" get nodes --request-timeout=5s 2>&1)"; then
-      echo "Kubernetes API is accessible"
+      echo "Kubernetes API is accessible ($((SECONDS - started_at))s)"
       return 0
     fi
 
-    echo "Kubernetes API is not accessible:"
-    echo "$response"
-    echo "Retrying in $interval seconds..."
+    if (( attempt == 1 || attempt % 6 == 0 )); then
+      echo "Waiting for Kubernetes API ($((SECONDS - started_at))s elapsed)..."
+    fi
 
     sleep "$interval"
   done
 
   echo "ERROR: Kubernetes API timeout after $timeout seconds" >&2
+  printf '%s\n' "$response" >&2
   return 1
+}
+
+get_etcd_members() {
+  local members rc
+
+  if members="$(timeout 30s talosctl \
+    --talosconfig "$TALOSCONFIG" \
+    --endpoints "$TALOS_ENDPOINT" \
+    --nodes "$TALOS_ENDPOINT" \
+    etcd members 2>"$TEMP_DIR/etcd-members.log")"; then
+
+    printf '%s\n' "$members"
+  else
+    rc=$?
+    echo "ERROR: Cannot retrieve etcd membership" >&2
+    cat "$TEMP_DIR/etcd-members.log" >&2
+    return "$rc"
+  fi
 }
 
 wait_for_kubernetes_api
 
-ETCD_MEMBERS="$(timeout 30s talosctl --talosconfig "$TALOSCONFIG" --endpoints "$TALOS_ENDPOINT" --nodes "$TALOS_ENDPOINT" etcd members)"
+ETCD_MEMBERS="$(get_etcd_members)"
+
+echo "Etcd membership check: OK"
 
 kubectl --kubeconfig "$KUBECONFIG" get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' |
 while read -r name ip ready; do
@@ -64,25 +91,37 @@ while read -r name ip ready; do
   done
 
   deadline=$((SECONDS + 300))
+  attempt=0
+
   while [[ "$ready" != "False" && "$ready" != "Unknown" ]]; do
     if (( SECONDS >= deadline )); then
       echo "ERROR: Unexpected node $name ($ip) is not confirmed NotReady after 300 seconds" >&2
       exit 1
     fi
-    echo "WAIT: $name ($ip) Ready=$ready"
+
+    attempt=$((attempt + 1))
+
+    if (( attempt == 1 || attempt % 12 == 0 )); then
+      echo "WAIT: $name ($ip) Ready=$ready"
+    fi
+
     sleep 5
+
     node_json="$(kubectl --kubeconfig "$KUBECONFIG" get node "$name" --ignore-not-found -o json --request-timeout=10s)"
+
     if [[ -z "$node_json" ]]; then
       echo "SKIP: $name already removed"
       continue 2
     fi
+
     printf '%s' "$node_json" | jq -e --arg ip "$ip" 'any(.status.addresses[]; .type == "InternalIP" and .address == $ip)' >/dev/null
+
     ready="$(printf '%s' "$node_json" | jq -r '.status.conditions[] | select(.type == "Ready") | .status')"
   done
 
-  ETCD_MEMBERS="$(timeout 30s talosctl --talosconfig "$TALOSCONFIG" --endpoints "$TALOS_ENDPOINT" --nodes "$TALOS_ENDPOINT" etcd members)"
+  ETCD_MEMBERS="$(get_etcd_members)"
 
-  if printf '%s\n' "$ETCD_MEMBERS" | grep -Fq "https://$ip:2380"; then
+  if grep -Fq "https://$ip:2380" <<< "$ETCD_MEMBERS"; then
     echo "ERROR: $name ($ip) is still an etcd member" >&2
     exit 1
   fi
@@ -93,10 +132,18 @@ while read -r name ip ready; do
   fi
 
   node_json="$(kubectl --kubeconfig "$KUBECONFIG" get node "$name" --ignore-not-found -o json --request-timeout=10s)"
-  if [[ -z "$node_json" ]]; then continue; fi
+
+  if [[ -z "$node_json" ]]; then
+    continue
+  fi
+
   printf '%s' "$node_json" | jq -e --arg ip "$ip" 'any(.status.addresses[]; .type == "InternalIP" and .address == $ip) and any(.status.conditions[]; .type == "Ready" and (.status == "False" or .status == "Unknown"))' >/dev/null
+
   echo "DELETE: $name ($ip)"
+
   kubectl --kubeconfig "$KUBECONFIG" delete node "$name" --ignore-not-found=true --wait=true --timeout=2m
 done
 
 echo "SUCCESS: Kubernetes Node cleanup completed"
+
+printf 'Duration: %dm%02ds\n' "$(((SECONDS - LOG_STARTED_AT) / 60))" "$(((SECONDS - LOG_STARTED_AT) % 60))"

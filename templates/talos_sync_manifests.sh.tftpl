@@ -3,7 +3,9 @@ set -euo pipefail
 umask 077
 
 LOG_FILE="$PWD/talos-sync-manifests.log"
-exec > >(tee "$LOG_FILE") 2>&1
+exec > "$LOG_FILE" 2>&1
+chmod 600 "$LOG_FILE"
+LOG_STARTED_AT=$SECONDS
 
 ENDPOINT="${endpoint}"
 TARGET_VERSION="${kubernetes_version}"
@@ -36,6 +38,18 @@ for tool in talosctl kubectl jq; do
     exit 1
   }
 done
+
+
+run_checked() {
+  local rc
+  if "$@" > "$TEMP_DIR/command.log" 2>&1; then
+    return 0
+  else
+    rc=$?
+    cat "$TEMP_DIR/command.log" >&2
+    return "$rc"
+  fi
+}
 
 check_version() {
   local current
@@ -104,7 +118,8 @@ wait_for_version() {
 }
 
 check_health() {
-  talosctl --endpoints "$CONTROL_PLANE_IPS" --nodes "$ENDPOINT" health --control-plane-nodes "$CONTROL_PLANE_IPS" --worker-nodes "$WORKER_IPS" --wait-timeout 10m
+  run_checked talosctl --endpoints "$CONTROL_PLANE_IPS" --nodes "$ENDPOINT" health --control-plane-nodes "$CONTROL_PLANE_IPS" --worker-nodes "$WORKER_IPS" --wait-timeout 10m || return $?
+  echo "Cluster health: OK"
 }
 
 check_manifests() {
@@ -198,3 +213,5 @@ wait_for_version
 check_health
 
 echo "SUCCESS: Kubernetes manifest reconciliation completed"
+
+printf 'Duration: %dm%02ds\n' "$(((SECONDS - LOG_STARTED_AT) / 60))" "$(((SECONDS - LOG_STARTED_AT) % 60))"

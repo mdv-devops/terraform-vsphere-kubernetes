@@ -68,6 +68,8 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 exec >> "$LOG_FILE" 2>&1
+chmod 600 "$LOG_FILE"
+LOG_STARTED_AT=$SECONDS
 
 log "DECOMMISSION START"
 
