@@ -380,7 +380,9 @@ for attempt in 1 2 3; do
 done
 [[ "$shutdown_confirmed" == true ]] || fail "Shutdown not confirmed; inspect VM power state in vCenter before retrying"
 log "Talos shutdown command completed"
-log "Waiting 15 seconds for guest power-off stabilization"
-sleep 15
+log "Waiting 60 seconds for guest power-off stabilization"
+sleep 60
 if [[ "$NODE_ROLE" == controlplane && "$LAST_MEMBER" == false ]]; then wait_for_survivors; fi
 log "DECOMMISSION FINISHED"
+
+printf 'Duration: %dm%02ds\n' "$(((SECONDS - LOG_STARTED_AT) / 60))" "$(((SECONDS - LOG_STARTED_AT) % 60))"
