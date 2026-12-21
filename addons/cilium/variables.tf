@@ -82,7 +82,7 @@ variable "cilium_hubble_ui_enabled" {
 variable "cilium_gateway_api_enabled" {
   description = "Enable Cilium Gateway API support."
   type        = bool
-  default     = true
+  default     = false
 
   validation {
     condition     = !var.cilium_gateway_api_enabled || var.cilium_kube_proxy_replacement
@@ -94,4 +94,29 @@ variable "prometheus_enabled" {
   description = "Enable Prometheus ServiceMonitors for Cilium components."
   type        = bool
   default     = false
+}
+
+variable "cilium_load_balancer_ip_pools" {
+  description = "Cilium LoadBalancer IP address pools."
+  type = map(object({
+    blocks = list(object({
+      start = string
+      stop  = string
+    }))
+    disabled = optional(bool, false)
+    service_selector = optional(object({
+      matchLabels = optional(map(string), {})
+      matchExpressions = optional(list(object({
+        key      = string
+        operator = string
+        values   = optional(list(string), [])
+      })), [])
+    }))
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for pool in values(var.cilium_load_balancer_ip_pools) : length(pool.blocks) > 0])
+    error_message = "Each Cilium pool must contain at least one address range."
+  }
 }

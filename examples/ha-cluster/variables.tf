@@ -323,6 +323,28 @@ variable "cilium_gateway_api_enabled" {
   default = true
 }
 
+#===== Cilium Gateway configuration =====
+
+variable "cilium_load_balancer_ip_pools" {
+  description = "Cilium LoadBalancer IP address pools."
+  type = map(object({
+    blocks = list(object({
+      start = string
+      stop  = string
+    }))
+    disabled = optional(bool, false)
+    service_selector = optional(object({
+      matchLabels = optional(map(string), {})
+      matchExpressions = optional(list(object({
+        key      = string
+        operator = string
+        values   = optional(list(string), [])
+      })), [])
+    }))
+  }))
+  default = {}
+}
+
 #========== Prometheus ==========
 
 variable "prometheus_enabled" {

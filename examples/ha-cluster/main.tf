@@ -66,6 +66,7 @@ module "kubernetes" {
   cilium_hubble_enabled         = var.cilium_hubble_enabled
   cilium_hubble_ui_enabled      = var.cilium_hubble_ui_enabled
   cilium_gateway_api_enabled    = var.cilium_gateway_api_enabled
+  cilium_load_balancer_ip_pools = var.cilium_load_balancer_ip_pools
 
   # Prometheus
   prometheus_enabled      = var.prometheus_enabled

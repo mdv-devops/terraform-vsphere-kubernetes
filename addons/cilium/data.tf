@@ -63,10 +63,6 @@ data "helm_template" "this" {
         }
       }
 
-      l2announcements = {
-        enabled = false
-      }
-
       bgpControlPlane = {
         enabled = false
       }
@@ -154,6 +150,10 @@ data "helm_template" "this" {
             enabled = var.prometheus_enabled
           }
         }
+      }
+
+      l2announcements = {
+        enabled = local.gateway_lb_enabled
       }
 
       hubble = {

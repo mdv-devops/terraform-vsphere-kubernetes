@@ -412,6 +412,33 @@ variable "cilium_gateway_api_enabled" {
   }
 }
 
+#===== Cilium Gateway configuration =====
+
+variable "cilium_load_balancer_ip_pools" {
+  description = "Cilium LoadBalancer IP address pools."
+  type = map(object({
+    blocks = list(object({
+      start = string
+      stop  = string
+    }))
+    disabled = optional(bool, false)
+    service_selector = optional(object({
+      matchLabels = optional(map(string), {})
+      matchExpressions = optional(list(object({
+        key      = string
+        operator = string
+        values   = optional(list(string), [])
+      })), [])
+    }))
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for pool in values(var.cilium_load_balancer_ip_pools) : length(pool.blocks) > 0])
+    error_message = "Each Cilium pool must contain at least one address range."
+  }
+}
+
 #=============== Prometheus ===============
 
 variable "prometheus_enabled" {
