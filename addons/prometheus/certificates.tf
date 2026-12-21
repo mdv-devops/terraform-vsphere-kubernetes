@@ -1,12 +1,12 @@
 resource "tls_private_key" "etcd_client" {
-  count = var.enabled ? 1 : 0
+  count = var.prometheus_enabled ? 1 : 0
 
   algorithm   = "ECDSA"
   ecdsa_curve = "P256"
 }
 
 resource "tls_cert_request" "etcd_client" {
-  count = var.enabled ? 1 : 0
+  count = var.prometheus_enabled ? 1 : 0
 
   private_key_pem = tls_private_key.etcd_client[0].private_key_pem
 
@@ -17,7 +17,7 @@ resource "tls_cert_request" "etcd_client" {
 }
 
 resource "tls_locally_signed_cert" "etcd_client" {
-  count = var.enabled ? 1 : 0
+  count = var.prometheus_enabled ? 1 : 0
 
   cert_request_pem = tls_cert_request.etcd_client[0].cert_request_pem
 

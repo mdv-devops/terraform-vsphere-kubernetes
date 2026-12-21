@@ -1,13 +1,13 @@
 module "prometheus" {
   source = "./addons/prometheus"
 
-  enabled            = var.prometheus_enabled
-  helm_version       = var.prometheus_helm_version
-  helm_values        = var.prometheus_helm_values
-  cluster_name       = var.cluster_name
-  kubernetes_version = var.kubernetes_version
-  etcd_ca_cert       = base64decode(talos_machine_secrets.this.machine_secrets.certs.etcd.cert)
-  etcd_ca_key        = base64decode(talos_machine_secrets.this.machine_secrets.certs.etcd.key)
+  prometheus_enabled      = var.prometheus_enabled
+  prometheus_helm_version = var.prometheus_helm_version
+  prometheus_helm_values  = var.prometheus_helm_values
+  cluster_name            = var.cluster_name
+  kubernetes_version      = var.kubernetes_version
+  etcd_ca_cert            = base64decode(talos_machine_secrets.this.machine_secrets.certs.etcd.cert)
+  etcd_ca_key             = base64decode(talos_machine_secrets.this.machine_secrets.certs.etcd.key)
 
   control_plane_ips = [
     for node in values(local.control_plane_nodes) : split("/", node.ip_address)[0]

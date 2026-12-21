@@ -1,7 +1,7 @@
 output "config_patches" {
   description = "Talos KubeInlineManifestConfig patches for cert-manager"
 
-  value = var.enabled ? [
+  value = var.cert_manager_enabled ? [
     yamlencode({
       apiVersion = "v1alpha1"
       kind       = "KubeInlineManifestConfig"

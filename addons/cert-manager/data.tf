@@ -20,32 +20,32 @@ locals {
 }
 
 data "helm_template" "this" {
-  count = var.enabled ? 1 : 0
+  count = var.cert_manager_enabled ? 1 : 0
 
   name         = var.name
   namespace    = var.namespace
   repository   = var.repository
   chart        = var.chart
-  version      = var.helm_version
+  version      = var.cert_manager_helm_version
   kube_version = trimprefix(var.kubernetes_version, "v")
 
   values = [
     yamlencode({
-      replicaCount = var.replicas
+      replicaCount = var.cert_manager_replicas
       affinity     = local.affinity.controller
 
       webhook = {
-        replicaCount = var.replicas
+        replicaCount = var.cert_manager_replicas
         affinity     = local.affinity.webhook
       }
 
       cainjector = {
-        replicaCount = var.replicas
+        replicaCount = var.cert_manager_replicas
         affinity     = local.affinity.cainjector
       }
     }),
 
-    yamlencode(var.helm_values),
+    yamlencode(var.cert_manager_helm_values),
 
     yamlencode({
       namespace = var.namespace

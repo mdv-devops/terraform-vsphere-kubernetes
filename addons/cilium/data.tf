@@ -1,11 +1,11 @@
 data "helm_template" "this" {
-  count = var.enabled ? 1 : 0
+  count = var.cilium_enabled ? 1 : 0
 
   name         = var.name
   namespace    = var.namespace
   repository   = var.repository
   chart        = var.chart
-  version      = var.helm_version
+  version      = var.cilium_helm_version
   kube_version = trimprefix(var.kubernetes_version, "v")
 
   include_crds = true
@@ -37,7 +37,7 @@ data "helm_template" "this" {
       }
 
       operator = {
-        replicas    = var.operator_replicas
+        replicas    = var.cilium_operator_replicas
         rollOutPods = true
 
         affinity = {
@@ -76,14 +76,14 @@ data "helm_template" "this" {
       }
     }),
 
-    yamlencode(var.helm_values),
+    yamlencode(var.cilium_helm_values),
 
     yamlencode({
       ipam = {
         mode = "kubernetes"
       }
 
-      kubeProxyReplacement = tostring(var.kube_proxy_replacement)
+      kubeProxyReplacement = tostring(var.cilium_kube_proxy_replacement)
 
       k8sServiceHost = "localhost"
       k8sServicePort = "7445"
@@ -157,28 +157,28 @@ data "helm_template" "this" {
       }
 
       hubble = {
-        enabled = var.hubble_enabled
+        enabled = var.cilium_hubble_enabled
 
         metrics = {
           serviceMonitor = {
-            enabled = var.prometheus_enabled && var.hubble_enabled
+            enabled = var.prometheus_enabled && var.cilium_hubble_enabled
           }
         }
 
         relay = {
-          enabled = var.hubble_enabled
+          enabled = var.cilium_hubble_enabled
 
           prometheus = {
-            enabled = var.prometheus_enabled && var.hubble_enabled
+            enabled = var.prometheus_enabled && var.cilium_hubble_enabled
 
             serviceMonitor = {
-              enabled = var.prometheus_enabled && var.hubble_enabled
+              enabled = var.prometheus_enabled && var.cilium_hubble_enabled
             }
           }
         }
 
         ui = {
-          enabled = var.hubble_ui_enabled
+          enabled = var.cilium_hubble_ui_enabled
         }
 
         tls = {
@@ -189,10 +189,10 @@ data "helm_template" "this" {
       }
 
       gatewayAPI = {
-        enabled = var.gateway_api_enabled
+        enabled = var.cilium_gateway_api_enabled
 
         gatewayClass = {
-          create = var.gateway_api_enabled
+          create = var.cilium_gateway_api_enabled
         }
       }
     })

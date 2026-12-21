@@ -1,15 +1,15 @@
 data "helm_template" "this" {
-  count = var.enabled ? 1 : 0
+  count = var.talos_ccm_enabled ? 1 : 0
 
   name       = var.name
   namespace  = var.namespace
   repository = var.repository
   chart      = var.chart
-  version    = var.helm_version
+  version    = var.talos_ccm_helm_version
 
   values = [
     yamlencode({
-      replicaCount = var.replicas
+      replicaCount = var.talos_ccm_replicas
 
       enabledControllers = [
         "node-csr-approval"

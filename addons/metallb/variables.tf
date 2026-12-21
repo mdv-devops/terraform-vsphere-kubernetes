@@ -1,16 +1,16 @@
-variable "enabled" {
+variable "metallb_enabled" {
   description = "Enable metallb"
   type        = bool
   default     = false
 }
 
-variable "helm_version" {
+variable "metallb_helm_version" {
   description = "metallb Helm chart version"
   type        = string
   default     = "0.16.2"
 }
 
-variable "helm_values" {
+variable "metallb_helm_values" {
   description = "Additional metallb Helm values"
   type        = any
   default     = {}
@@ -45,7 +45,7 @@ variable "kubernetes_version" {
   type        = string
 }
 
-variable "ip_address_pools" {
+variable "metallb_ip_address_pools" {
   description = "MetalLB IP address pools."
 
   type = map(object({
@@ -58,7 +58,7 @@ variable "ip_address_pools" {
 
   validation {
     condition = alltrue([
-      for pool in values(var.ip_address_pools) :
+      for pool in values(var.metallb_ip_address_pools) :
       length(pool.addresses) > 0
     ])
 
@@ -67,7 +67,7 @@ variable "ip_address_pools" {
 
   validation {
     condition = alltrue(flatten([
-      for pool in values(var.ip_address_pools) : [
+      for pool in values(var.metallb_ip_address_pools) : [
         for address in pool.addresses :
         can(cidrhost(address, 0)) || try(
           length(split("-", address)) == 2 &&
@@ -92,7 +92,7 @@ variable "ip_address_pools" {
   }
 }
 
-variable "l2_advertisements" {
+variable "metallb_l2_advertisements" {
   description = "MetalLB L2 advertisements. An empty pool list selects all pools."
   type = map(object({
     ip_address_pools = optional(list(string), [])
@@ -109,11 +109,11 @@ variable "l2_advertisements" {
   default = {}
   validation {
     condition = alltrue(flatten([
-      for advertisement in values(var.l2_advertisements) : [
-        for pool in advertisement.ip_address_pools : contains(keys(var.ip_address_pools), pool)
+      for advertisement in values(var.metallb_l2_advertisements) : [
+        for pool in advertisement.ip_address_pools : contains(keys(var.metallb_ip_address_pools), pool)
       ]
     ]))
-    error_message = "L2 advertisements must reference pools defined in ip_address_pools."
+    error_message = "L2 advertisements must reference pools defined in metallb_ip_address_pools."
   }
 }
 

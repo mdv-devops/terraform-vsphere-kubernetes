@@ -1,6 +1,6 @@
 locals {
   # The chart accepts extraManifests as either a list or a map.
-  user_extra_manifests = try([for manifest in var.helm_values.extraManifests : manifest], [])
+  user_extra_manifests = try([for manifest in var.prometheus_helm_values.extraManifests : manifest], [])
 
   helm_values = [
     yamlencode({
@@ -29,7 +29,7 @@ locals {
       }
     }),
 
-    yamlencode(var.helm_values),
+    yamlencode(var.prometheus_helm_values),
 
     yamlencode({
       crds = {
@@ -189,13 +189,13 @@ locals {
 }
 
 data "helm_template" "this" {
-  count = var.enabled ? 1 : 0
+  count = var.prometheus_enabled ? 1 : 0
 
   name         = var.name
   namespace    = var.namespace
   repository   = var.repository
   chart        = var.chart
-  version      = var.helm_version
+  version      = var.prometheus_helm_version
   kube_version = trimprefix(var.kubernetes_version, "v")
 
   include_crds = false

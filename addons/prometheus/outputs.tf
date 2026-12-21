@@ -2,7 +2,7 @@ output "config_patches" {
   description = "Talos configuration patches for Prometheus prerequisites"
   sensitive   = true
 
-  value = var.enabled ? [
+  value = var.prometheus_enabled ? [
     yamlencode({
       apiVersion = "v1alpha1"
       kind       = "KubeInlineManifestConfig"
@@ -48,7 +48,7 @@ output "config_patches" {
 output "control_plane_config_patches" {
   description = "Talos control plane configuration patches for Prometheus monitoring"
 
-  value = var.enabled ? [
+  value = var.prometheus_enabled ? [
     yamlencode({
       apiVersion = "v1alpha1"
       kind       = "KubeControllerManagerConfig"
@@ -82,7 +82,7 @@ output "release_name" {
 output "service_account_name" {
   description = "Service account name used by the Prometheus instance"
 
-  value = var.enabled ? one([
+  value = var.prometheus_enabled ? one([
     for manifest in values(data.helm_template.this[0].manifests) :
     yamldecode(manifest).spec.serviceAccountName
     if try(yamldecode(manifest).kind == "Prometheus", false)

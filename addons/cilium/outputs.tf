@@ -1,7 +1,7 @@
 output "config_patches" {
   description = "Talos KubeInlineManifestConfig patches for Cilium."
 
-  value = var.enabled ? [
+  value = var.cilium_enabled ? [
     yamlencode({
       apiVersion = "v1alpha1"
       kind       = "KubeInlineManifestConfig"

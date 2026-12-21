@@ -1,7 +1,7 @@
 output "config_patches" {
   description = "Talos KubeInlineManifestConfig patches for metallb"
 
-  value = var.enabled ? concat([
+  value = var.metallb_enabled ? concat([
     yamlencode({
       apiVersion = "v1alpha1"
       kind       = "KubeInlineManifestConfig"

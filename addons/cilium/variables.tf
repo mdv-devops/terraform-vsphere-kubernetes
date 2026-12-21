@@ -1,16 +1,16 @@
-variable "enabled" {
+variable "cilium_enabled" {
   description = "Enable Cilium CNI."
   type        = bool
   default     = false
 }
 
-variable "helm_version" {
+variable "cilium_helm_version" {
   description = "Cilium Helm chart version."
   type        = string
   default     = "1.20.5"
 }
 
-variable "helm_values" {
+variable "cilium_helm_values" {
   description = "Additional Cilium Helm values."
   type        = any
   default     = {}
@@ -45,47 +45,47 @@ variable "kubernetes_version" {
   type        = string
 }
 
-variable "operator_replicas" {
+variable "cilium_operator_replicas" {
   description = "Number of Cilium operator replicas."
   type        = number
   default     = 2
 
   validation {
-    condition     = var.operator_replicas >= 1 && floor(var.operator_replicas) == var.operator_replicas
+    condition     = var.cilium_operator_replicas >= 1 && floor(var.cilium_operator_replicas) == var.cilium_operator_replicas
     error_message = "Cilium operator replicas must be a positive integer."
   }
 }
 
-variable "kube_proxy_replacement" {
+variable "cilium_kube_proxy_replacement" {
   description = "Enable Cilium kube-proxy replacement."
   type        = bool
   default     = true
 }
 
-variable "hubble_enabled" {
+variable "cilium_hubble_enabled" {
   description = "Enable Hubble and Hubble Relay."
   type        = bool
   default     = true
 }
 
-variable "hubble_ui_enabled" {
+variable "cilium_hubble_ui_enabled" {
   description = "Enable Hubble UI."
   type        = bool
   default     = true
 
   validation {
-    condition     = !var.hubble_ui_enabled || var.hubble_enabled
+    condition     = !var.cilium_hubble_ui_enabled || var.cilium_hubble_enabled
     error_message = "Hubble UI requires Hubble to be enabled."
   }
 }
 
-variable "gateway_api_enabled" {
+variable "cilium_gateway_api_enabled" {
   description = "Enable Cilium Gateway API support."
   type        = bool
   default     = true
 
   validation {
-    condition     = !var.gateway_api_enabled || var.kube_proxy_replacement
+    condition     = !var.cilium_gateway_api_enabled || var.cilium_kube_proxy_replacement
     error_message = "Cilium Gateway API requires kube-proxy replacement."
   }
 }

@@ -1,11 +1,11 @@
 data "helm_template" "this" {
-  count = var.enabled ? 1 : 0
+  count = var.metallb_enabled ? 1 : 0
 
   name         = var.name
   namespace    = var.namespace
   repository   = var.repository
   chart        = var.chart
-  version      = var.helm_version
+  version      = var.metallb_helm_version
   kube_version = trimprefix(var.kubernetes_version, "v")
 
   values = [
@@ -20,7 +20,7 @@ data "helm_template" "this" {
         }
       }
     }),
-    yamlencode(var.helm_values),
+    yamlencode(var.metallb_helm_values),
     yamlencode({
       crds = {
         enabled = true
@@ -74,7 +74,7 @@ locals {
     "PrometheusRule"
   ]
 
-  helm_manifests = var.enabled ? [
+  helm_manifests = var.metallb_enabled ? [
     for manifest in split("\n---\n", data.helm_template.this[0].manifest) :
     manifest
     if trimspace(manifest) != ""

@@ -1,11 +1,11 @@
 module "metallb" {
   source = "./addons/metallb"
 
-  enabled                    = var.metallb_enabled
-  helm_version               = var.metallb_helm_version
-  helm_values                = var.metallb_helm_values
-  ip_address_pools           = var.metallb_ip_address_pools
-  l2_advertisements          = var.metallb_l2_advertisements
+  metallb_enabled            = var.metallb_enabled
+  metallb_helm_version       = var.metallb_helm_version
+  metallb_helm_values        = var.metallb_helm_values
+  metallb_ip_address_pools   = var.metallb_ip_address_pools
+  metallb_l2_advertisements  = var.metallb_l2_advertisements
   kubernetes_version         = var.kubernetes_version
   prometheus_enabled         = var.prometheus_enabled
   prometheus_namespace       = module.prometheus.namespace

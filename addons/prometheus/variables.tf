@@ -1,16 +1,16 @@
-variable "enabled" {
+variable "prometheus_enabled" {
   description = "Enable kube-prometheus-stack"
   type        = bool
   default     = false
 }
 
-variable "helm_version" {
+variable "prometheus_helm_version" {
   description = "Version of the kube-prometheus-stack Helm chart"
   type        = string
   default     = "94.6.0"
 }
 
-variable "helm_values" {
+variable "prometheus_helm_values" {
   description = "Additional Helm values for kube-prometheus-stack"
   type        = any
   default     = {}

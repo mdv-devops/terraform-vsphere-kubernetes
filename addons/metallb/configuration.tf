@@ -1,5 +1,5 @@
 locals {
-  pool_manifests = [for name, pool in var.ip_address_pools : yamlencode({
+  pool_manifests = [for name, pool in var.metallb_ip_address_pools : yamlencode({
     apiVersion = "metallb.io/v1beta1"
     kind       = "IPAddressPool"
     metadata   = { name = name, namespace = var.namespace }
@@ -9,7 +9,7 @@ locals {
       avoidBuggyIPs = pool.avoid_buggy_ips
     }
   })]
-  advertisement_manifests = [for name, advertisement in var.l2_advertisements : yamlencode({
+  advertisement_manifests = [for name, advertisement in var.metallb_l2_advertisements : yamlencode({
     apiVersion = "metallb.io/v1beta1"
     kind       = "L2Advertisement"
     metadata   = { name = name, namespace = var.namespace }

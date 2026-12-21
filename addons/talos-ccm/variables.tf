@@ -1,22 +1,22 @@
-variable "enabled" {
+variable "talos_ccm_enabled" {
   description = "Enable Talos Cloud Controller Manager"
   type        = bool
   default     = false
 }
 
-variable "helm_version" {
+variable "talos_ccm_helm_version" {
   description = "Talos CCM Helm chart version"
   type        = string
   default     = "0.5.8"
 }
 
-variable "replicas" {
+variable "talos_ccm_replicas" {
   description = "Number of Talos CCM replicas"
   type        = number
   default     = 2
 
   validation {
-    condition     = var.replicas >= 1 && floor(var.replicas) == var.replicas
+    condition     = var.talos_ccm_replicas >= 1 && floor(var.talos_ccm_replicas) == var.talos_ccm_replicas
     error_message = "Replicas must be a positive integer."
   }
 }

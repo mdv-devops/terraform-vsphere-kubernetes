@@ -1,7 +1,7 @@
 output "config_patches" {
   description = "Talos KubeInlineManifestConfig patches for Metrics Server"
 
-  value = var.enabled ? [
+  value = var.metrics_server_enabled ? [
     yamlencode({
       apiVersion = "v1alpha1"
       kind       = "KubeInlineManifestConfig"
