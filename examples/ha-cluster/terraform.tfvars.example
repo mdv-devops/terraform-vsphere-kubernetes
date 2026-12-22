@@ -10,10 +10,10 @@ vsphere_folder        = "DevOps"
 talos_template_name   = "talos-template"
 
 # Talos Kubernetes
-cluster_name        = "talos-kubernetes"
-control_plane_vip   = "192.168.43.20"
-talos_version       = "v1.14.6"
-kubernetes_version  = "v1.37.0"
+cluster_name       = "talos-kubernetes"
+control_plane_vip  = "192.168.43.20"
+talos_version      = "v1.14.6"
+kubernetes_version = "v1.37.0"
 
 # Enable or disable IPv6 on the primary network interface.
 # Set to false for IPv4-only environments where IPv6
@@ -101,7 +101,7 @@ worker_nodepools = [{
 # Set to false only before intentional full cluster destruction.
 # Apply the change before running terraform destroy.
 
-cluster_destroy_guard                 = true
+cluster_destroy_guard = true
 
 # Protect emptyDir data during node drain.
 # Set to false to allow eviction of pods using emptyDir volumes.
@@ -128,10 +128,10 @@ cert_manager_replicas     = 2
 cert_manager_helm_values  = {}
 
 # MetalLB (native L2 mode)
-metallb_enabled      = false
-metallb_helm_version = "0.16.2"
-metallb_helm_values  = {}
-metallb_ip_address_pools = {}
+metallb_enabled           = false
+metallb_helm_version      = "0.16.2"
+metallb_helm_values       = {}
+metallb_ip_address_pools  = {}
 metallb_l2_advertisements = {}
 
 # To enable L2 address allocation, set metallb_enabled = true and replace
@@ -160,11 +160,81 @@ metallb_l2_advertisements = {}
 # Changing the CNI of an existing cluster is not supported.
 # To change the CNI, destroy and recreate the cluster.
 
-cni                           = "cilium"
-cilium_helm_version           = "1.20.5"
-cilium_operator_replicas      = 2
-cilium_helm_values            = {}
+# Cilium
+cni                        = "cilium"
+cilium_helm_version        = "1.20.5"
+cilium_operator_replicas   = 2
+cilium_gateway_api_enabled = true
 
+cilium_helm_values = {
+  l7Proxy = true
+
+  envoy = {
+    enabled = true
+  }
+
+  k8sClientRateLimit = {
+    qps   = 20
+    burst = 40
+  }
+
+  resources = {
+    requests = {
+      cpu    = "100m"
+      memory = "256Mi"
+    }
+    limits = {
+      cpu    = "1000m"
+      memory = "1Gi"
+    }
+  }
+
+  operator = {
+    resources = {
+      requests = {
+        cpu    = "100m"
+        memory = "128Mi"
+      }
+      limits = {
+        cpu    = "500m"
+        memory = "512Mi"
+      }
+    }
+  }
+
+  hubble = {
+    metrics = {
+      enabled = [
+        "dns",
+        "drop",
+        "tcp",
+        "flow",
+        "icmp",
+        "httpV2"
+      ]
+
+      enableOpenMetrics = true
+    }
+  }
+}
+
+# Cilium LoadBalancer IP Pools
+cilium_load_balancer_ip_pools = {
+  gateway-pool = {
+    blocks = [
+      {
+        start = "ip_address_pool_start"
+        stop  = "ip_address_pool_stop"
+      }
+    ]
+
+    service_selector = {
+      matchLabels = {
+        "gateway-lb" = "cilium"
+      }
+    }
+  }
+}
 # Hubble UI requires Hubble to be enabled.
 # Cilium Gateway API requires kube-proxy replacement.
 
@@ -177,6 +247,38 @@ cilium_helm_values            = {}
 # With Cilium, the built-in Gateway API controller is enabled by default.
 
 gateway_api_version = "v1.6.3"
+
+# =============================================================================
+# Monitoring
+# =============================================================================
+
+# Prometheus
+prometheus_enabled      = true
+prometheus_helm_version = "94.6.0"
+prometheus_helm_values = {
+  prometheus = {
+    prometheusSpec = {
+      retention = "15d"
+
+      resources = {
+        requests = {
+          cpu    = "200m"
+          memory = "512Mi"
+        }
+        limits = {
+          cpu    = "1000m"
+          memory = "2Gi"
+        }
+      }
+    }
+  }
+
+  alertmanager = {
+    alertmanagerSpec = {
+      retention = "168h"
+    }
+  }
+}
 
 # Initial addon rebalance
 rebalance_addons_enabled = true
