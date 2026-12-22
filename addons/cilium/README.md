@@ -25,6 +25,7 @@ OCI chart repository: `oci://quay.io/cilium/charts`.
 | `cilium_hubble_enabled` | `true` | Hubble and Relay |
 | `cilium_hubble_ui_enabled` | `true` | Hubble UI |
 | `cilium_gateway_api_enabled` | `true` | Gateway API controller |
+| `cilium_gateway_access_logs_enabled` | `false` | JSON access logs in Envoy stdout |
 | `cilium_load_balancer_ip_pools` | `{}` | VIP pools for Cilium Gateway |
 | `cilium_helm_values` | `{}` | Additional Helm values |
 
@@ -70,6 +71,22 @@ cilium_load_balancer_ip_pools = {
 ```
 
 The Gateway starts with an HTTP listener on port 80. HTTPRoutes are allowed from all namespaces; ListenerSets are allowed only from the Gateway namespace. For HTTPS, create a TLS Secret and ListenerSet in `cilium-gateway`, then attach an HTTPRoute to the corresponding listener. Application Services can remain ClusterIP.
+
+### Gateway Access Logs
+
+Enable JSON access logs in `terraform.tfvars`:
+
+```hcl
+cilium_gateway_access_logs_enabled = true
+```
+
+Access logs are disabled by default (`false`). This setting applies to the module-managed GatewayClassConfig `cilium-l2-config` through `spec.telemetry.accessLogs` and requires Gateway API enabled and a non-empty VIP pool. The JSON format is fixed by the module. HTTP and TLS-terminated HTTPS logs include timestamp, method, host, path, protocol, status, duration (ms), client IP, upstream and response flags.
+
+```bash
+kubectl -n kube-system logs -l k8s-app=cilium-envoy --prefix=true --tail=100
+```
+
+Be aware that the path may contain sensitive query parameters.
 
 ### Coexistence with MetalLB
 

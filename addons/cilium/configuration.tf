@@ -81,14 +81,37 @@ locals {
         namespace = "kube-system"
       }
 
-      spec = {
-        service = {
-          type                          = "LoadBalancer"
-          loadBalancerClass             = "io.cilium/l2-announcer"
-          externalTrafficPolicy         = "Cluster"
-          allocateLoadBalancerNodePorts = false
-        }
-      }
+      spec = merge(
+        {
+          service = {
+            type                          = "LoadBalancer"
+            loadBalancerClass             = "io.cilium/l2-announcer"
+            externalTrafficPolicy         = "Cluster"
+            allocateLoadBalancerNodePorts = false
+          }
+        },
+        var.cilium_gateway_access_logs_enabled ? {
+          telemetry = {
+            accessLogs = [
+              {
+                format = "JSON"
+                json = {
+                  timestamp      = "%START_TIME%"
+                  method         = "%REQ(:METHOD)%"
+                  host           = "%REQ(:AUTHORITY)%"
+                  path           = "%REQ(:PATH)%"
+                  protocol       = "%PROTOCOL%"
+                  status         = "%RESPONSE_CODE%"
+                  duration       = "%DURATION%"
+                  client_ip      = "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+                  upstream       = "%UPSTREAM_HOST%"
+                  response_flags = "%RESPONSE_FLAGS%"
+                }
+              }
+            ]
+          }
+        } : {}
+      )
     }),
 
     yamlencode({

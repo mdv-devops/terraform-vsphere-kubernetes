@@ -192,9 +192,8 @@ data "helm_template" "this" {
 
       gatewayAPI = {
         enabled = var.cilium_gateway_api_enabled
-
         gatewayClass = {
-          create = var.cilium_gateway_api_enabled
+          create = var.cilium_gateway_api_enabled && !local.gateway_lb_enabled
         }
       }
     })

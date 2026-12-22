@@ -28,6 +28,7 @@ OCI-репозиторий чарта: `oci://quay.io/cilium/charts`.
 | `cilium_hubble_enabled` | `true` | Hubble и Relay |
 | `cilium_hubble_ui_enabled` | `true` | Hubble UI |
 | `cilium_gateway_api_enabled` | `true` | Контроллер Gateway API |
+| `cilium_gateway_access_logs_enabled` | `false` | JSON Access Logs в stdout Envoy |
 | `cilium_load_balancer_ip_pools` | `{}` | Пулы VIP для Cilium Gateway |
 | `cilium_helm_values` | `{}` | Дополнительные Helm values |
 
@@ -75,6 +76,23 @@ cilium_load_balancer_ip_pools = {
 ```
 
 Gateway создаётся с HTTP listener на порту 80. HTTPRoute разрешены из всех namespace; ListenerSet — только из namespace Gateway. Для HTTPS создайте TLS Secret и ListenerSet в `cilium-gateway`, затем привяжите HTTPRoute к соответствующему listener. Приложения могут оставаться ClusterIP.
+
+<a id="gateway-access-logs"></a>
+### Access Logs Gateway
+
+Для включения JSON Access Logs задайте в `terraform.tfvars`:
+
+```hcl
+cilium_gateway_access_logs_enabled = true
+```
+
+По умолчанию логирование выключено (`false`). Настройка применяется к создаваемому модулем GatewayClassConfig `cilium-l2-config` через `spec.telemetry.accessLogs` и требует включённого Gateway API и непустого пула VIP. Формат JSON фиксирован в модуле. Логи HTTP и HTTPS с TLS termination содержат время, метод, host, path, протокол, статус, длительность (мс), IP клиента, upstream и response flags.
+
+```bash
+kubectl -n kube-system logs -l k8s-app=cilium-envoy --prefix=true --tail=100
+```
+
+Учитывайте, что path может содержать чувствительные query-параметры.
 
 ### Совместная работа с MetalLB
 

@@ -120,3 +120,9 @@ variable "cilium_load_balancer_ip_pools" {
     error_message = "Each Cilium pool must contain at least one address range."
   }
 }
+
+variable "cilium_gateway_access_logs_enabled" {
+  description = "Enable JSON access logs for Cilium Gateway API."
+  type        = bool
+  default     = false
+}
