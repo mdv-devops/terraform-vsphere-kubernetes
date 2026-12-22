@@ -94,6 +94,8 @@ kubectl --kubeconfig kubeconfig get nodes
 
 Большинство дополнений управляется через манифесты Talos. Prometheus устанавливается отдельным Terraform Helm release после синхронизации необходимых ресурсов. CRD Prometheus Operator управляются отдельно и по умолчанию включены.
 
+При выборе Cilium модуль может автоматически создать Gateway с выделенным VIP через LB IPAM и L2 Announcements. MetalLB может одновременно обслуживать обычные LoadBalancer Services без класса. Подробнее: [Cilium Gateway API](addons/cilium/README.ru.md#gateway-api).
+
 <a id="configuration"></a>
 ## Конфигурация
 

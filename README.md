@@ -88,6 +88,8 @@ See the [deployment guide](examples/ha-cluster/README.md#deployment) for details
 
 Most addons are managed through Talos manifests. Prometheus is installed as a separate Terraform Helm release after prerequisite reconciliation. Prometheus Operator CRDs are managed separately and enabled by default.
 
+With Cilium selected, the module can bootstrap a Gateway with a dedicated VIP using LB IPAM and L2 Announcements. MetalLB can coexist and handle ordinary LoadBalancer Services without a class. See [Cilium Gateway API](addons/cilium/README.md#gateway-api).
+
 ## Configuration
 
 - [Nodepools](examples/ha-cluster/README.md#nodepools)

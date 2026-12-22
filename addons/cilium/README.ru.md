@@ -28,6 +28,7 @@ OCI-репозиторий чарта: `oci://quay.io/cilium/charts`.
 | `cilium_hubble_enabled` | `true` | Hubble и Relay |
 | `cilium_hubble_ui_enabled` | `true` | Hubble UI |
 | `cilium_gateway_api_enabled` | `true` | Контроллер Gateway API |
+| `cilium_load_balancer_ip_pools` | `{}` | Пулы VIP для Cilium Gateway |
 | `cilium_helm_values` | `{}` | Дополнительные Helm values |
 
 Параметры корневого модуля; см. [variables.tf](../../variables.tf). Hubble UI требует Hubble, а контроллер Gateway API требует kube-proxy replacement и включённый L7 proxy.
@@ -54,6 +55,43 @@ terraform apply
 ```
 
 Для Flannel удалите или закомментируйте секцию CNI в HA-примере до развёртывания.
+
+<a id="gateway-api"></a>
+## Gateway API и L2 Announcements
+
+При `cni = "cilium"`, `cilium_gateway_api_enabled = true` и непустом `cilium_load_balancer_ip_pools` модуль автоматически создаёт пулы Cilium LB IPAM, политику `gateway-l2`, GatewayClass `cilium-l2`, конфигурацию `cilium-l2-config` в `kube-system` и Gateway `main-gateway` в `cilium-gateway`. L2-анонсирование выполняется на узлах без метки control-plane.
+
+Пример `terraform.tfvars` (замените диапазон на свободные адреса вашей сети):
+
+```hcl
+cilium_load_balancer_ip_pools = {
+  gateway-pool = {
+    blocks = [{ start = "192.168.43.241", stop = "192.168.43.250" }]
+    service_selector = {
+      matchLabels = { gateway-lb = "cilium" }
+    }
+  }
+}
+```
+
+Gateway создаётся с HTTP listener на порту 80. HTTPRoute разрешены из всех namespace; ListenerSet — только из namespace Gateway. Для HTTPS создайте TLS Secret и ListenerSet в `cilium-gateway`, затем привяжите HTTPRoute к соответствующему listener. Приложения могут оставаться ClusterIP.
+
+### Совместная работа с MetalLB
+
+Модуль устанавливает `defaultLBServiceIPAM = "none"`: Cilium LB IPAM не обрабатывает сервисы без `loadBalancerClass`. Gateway использует `io.cilium/l2-announcer`, метку `gateway-lb: cilium`, `externalTrafficPolicy: Cluster` и отключённое выделение NodePort. MetalLB при включении обслуживает обычные LoadBalancer Services без класса. Диапазоны IP не должны пересекаться. Без подходящего балансировщика сервис без класса не получит VIP автоматически.
+
+Проверка:
+
+```bash
+kubectl get ciliumloadbalancerippools
+kubectl get ciliuml2announcementpolicies
+kubectl get gatewayclass
+kubectl -n cilium-gateway get gateway,svc
+kubectl -n kube-system get lease | grep cilium-l2announce
+kubectl -n kube-system get cm cilium-config -o yaml | grep default-lb-service-ipam
+```
+
+Проверьте Accepted и Programmed у Gateway, назначение VIP и значение `none` в ConfigMap. После обновления убедитесь, что operator применил настройку.
 
 <a id="custom-helm-values"></a>
 ## Дополнительные Helm values

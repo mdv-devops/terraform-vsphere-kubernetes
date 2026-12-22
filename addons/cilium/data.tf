@@ -75,6 +75,8 @@ data "helm_template" "this" {
     yamlencode(var.cilium_helm_values),
 
     yamlencode({
+      defaultLBServiceIPAM = "none"
+
       ipam = {
         mode = "kubernetes"
       }
