@@ -32,10 +32,56 @@ Terraform module for deploying and managing Talos Linux Kubernetes clusters on V
 
 - Terraform >= 1.16.0.
 - VMware vSphere with an existing Talos VM template, datacenter, datastore, network, resource pool and VM folder.
-- Bash, `talosctl`, `kubectl`, `jq` and GNU-compatible command-line utilities (including `timeout`, `base64`, `tee`, `paste` and `sort`).
-- Network access to vCenter, Talos nodes and the Kubernetes API.
+- Network access to vCenter, Talos nodes, the Kubernetes API and the required provider and addon repositories.
 
-See [versions.tf](versions.tf) for provider requirements.
+### Local tools
+
+| Tool | Requirement |
+|---|---|
+| Bash | Available in PATH (or configured via `bash_interpreter`) |
+| `talosctl` | Compatible with the target Talos version |
+| `kubectl` | Within one minor version of the Kubernetes API server |
+| `jq` | Available in PATH |
+| `timeout` | Supports duration arguments such as `5s` |
+| `base64` | Supports `-d` |
+| `sort` | Supports `-V` |
+
+Standard shell utilities (including `awk`, `sed`, `grep`, `tee`, `paste` and `mktemp`) are also expected to be available. The Helm CLI is not required; the module uses the Terraform Helm provider.
+
+The module automatically checks the seven local dependencies listed above during normal Terraform planning using [preflight.sh](scripts/preflight.sh). Missing dependencies or unsupported command options cause planning to fail with an error message.
+
+### Platform setup
+
+- **Linux:** install Bash, GNU Coreutils, jq, Terraform, talosctl and kubectl using your distribution's packages or official binaries.
+- **Windows:** run Terraform from Git Bash with the required CLI tools available in PATH. Ensure Git Bash is selected before any other Bash implementation.
+- **macOS:** install the required tools and GNU Coreutils using Homebrew. The system Bash is sufficient for the tested scenarios.
+
+On macOS:
+
+```bash
+brew install coreutils jq
+export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"
+```
+
+Add the PATH setting to your shell startup file to make it persistent. Install Terraform, talosctl and kubectl separately if not already available.
+
+### Tested environments
+
+The following versions were used during cross-platform lifecycle testing. They are not additional minimum version requirements.
+
+| Component | Linux | Windows (Git Bash) | macOS |
+|---|---|---|---|
+| OS / architecture | Ubuntu 24.04.4 / amd64 | Windows / amd64 | macOS 26.6.2 / arm64 |
+| Bash | 5.2.21 | 5.2.37 | 3.2.57 |
+| Terraform | 1.17.3 | 1.17.2 | 1.16.6 |
+| talosctl | 1.14.8 | 1.14.6 | 1.14.4 |
+| kubectl | 1.37.4 | Not recorded | 1.22.0* |
+| Helm CLI (optional) | 4.3.3 | Not recorded | 3.17.0 |
+| Git | 2.43.0 | Not recorded | 2.50.1 |
+
+\* The macOS lifecycle tests succeeded with kubectl 1.22.0, but this version is outside the supported Kubernetes version skew. Use a compatible kubectl version instead.
+
+See [versions.tf](versions.tf) for provider requirements and the [HA example lock file](examples/ha-cluster/.terraform.lock.hcl) for resolved provider versions.
 
 ## Quick start
 
