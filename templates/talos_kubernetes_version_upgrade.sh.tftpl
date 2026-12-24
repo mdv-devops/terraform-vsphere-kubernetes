@@ -4,7 +4,9 @@ set -euo pipefail
 umask 077
 
 LOG_FILE="$PWD/kubernetes-upgrade.log"
-exec > >(tee "$LOG_FILE") 2>&1
+exec > "$LOG_FILE" 2>&1
+chmod 600 "$LOG_FILE"
+LOG_STARTED_AT=$SECONDS
 
 ENDPOINT="${endpoint}"
 TARGET_VERSION="${kubernetes_version}"
@@ -14,8 +16,24 @@ CONTROL_PLANES="${control_plane_ips}"
 WORKERS="${worker_ips}"
 DETECT_SCRIPT="${detect_script_path}"
 
+NODE_WAIT_ATTEMPTS=180
+NODE_WAIT_INTERVAL=10
+NODE_WAIT_TIMEOUT="30m"
+
 TEMP_DIR="$(mktemp -d)"
 chmod 700 "$TEMP_DIR"
+
+
+run_checked() {
+  local rc
+  if "$@" > "$TEMP_DIR/command.log" 2>&1; then
+    return 0
+  else
+    rc=$?
+    cat "$TEMP_DIR/command.log" >&2
+    return "$rc"
+  fi
+}
 
 cleanup() {
   rm -rf "$TEMP_DIR"
@@ -40,7 +58,7 @@ else
   export KUBECONFIG="$KUBECONFIG_FILE"
 fi
 
-for tool in talosctl kubectl sed awk tr seq timeout sort grep tail; do
+for tool in talosctl kubectl sed awk tr seq timeout sort grep tail paste; do
   command -v "$tool" >/dev/null || {
     echo "ERROR: $tool not found" >&2
     exit 1
@@ -76,7 +94,9 @@ wait_for_kubernetes_api() {
       return 0
     fi
 
-    echo "Kubernetes API not ready ($attempt/60), retrying..."
+    if (( attempt == 1 || attempt % 6 == 0 )); then
+      echo "Kubernetes API not ready ($attempt/60), retrying..."
+    fi
     sleep 10
   done
 
@@ -88,13 +108,26 @@ wait_for_kubernetes_api() {
 
 wait_node_ready() {
   local name="$1" attempt ready
-  for attempt in $(seq 1 60); do
+
+  for attempt in $(seq 1 "$NODE_WAIT_ATTEMPTS"); do
     ready="$(kubectl --kubeconfig "$KUBECONFIG" --request-timeout=5s get node "$name" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || true)"
-    if [[ "$ready" == True ]]; then return 0; fi
-    echo "Waiting for $name Ready ($attempt/60)..."
-    sleep 10
+
+    if [[ "$ready" == True ]]; then
+      echo "Kubernetes node $name: Ready"
+      return 0
+    fi
+
+    if (( attempt == 1 || attempt % 6 == 0 )); then
+      echo "Waiting for $name Ready ($attempt/$NODE_WAIT_ATTEMPTS)..."
+    fi
+    sleep "$NODE_WAIT_INTERVAL"
   done
+
   echo "ERROR: $name did not become Ready" >&2
+
+  kubectl --kubeconfig "$KUBECONFIG" --request-timeout=10s get nodes -o wide >&2 || true
+  kubectl --kubeconfig "$KUBECONFIG" --request-timeout=10s get pods -A -o wide >&2 || true
+
   return 1
 }
 
@@ -103,7 +136,7 @@ get_kubernetes_node() {
 
   kubectl --kubeconfig "$KUBECONFIG" --request-timeout=10s get nodes \
     -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.addresses[?(@.type=="InternalIP")].address}{"\n"}{end}' |
-    awk -v ip="$ip" '$2 == ip {print $1; exit}'
+    awk -v ip="$ip" '$2 == ip && !found {print $1; found=1}'
 }
 
 wait_for_expected_nodes() {
@@ -115,7 +148,7 @@ wait_for_expected_nodes() {
   for ip in $CONTROL_PLANES $WORKERS; do
     name=""
 
-    for attempt in $(seq 1 60); do
+    for attempt in $(seq 1 "$NODE_WAIT_ATTEMPTS"); do
       name="$(get_kubernetes_node "$ip" 2>/dev/null || true)"
 
       if [[ -n "$name" ]]; then
@@ -123,31 +156,42 @@ wait_for_expected_nodes() {
         break
       fi
 
-      echo "Waiting for node $ip to register ($attempt/60)..."
-      sleep 10
+      if (( attempt == 1 || attempt % 6 == 0 )); then
+        echo "Waiting for node $ip to register ($attempt/$NODE_WAIT_ATTEMPTS)..."
+      fi
+      sleep "$NODE_WAIT_INTERVAL"
     done
 
     if [[ -z "$name" ]]; then
-      echo "ERROR: Node $ip did not register within 10 minutes" >&2
+      echo "ERROR: Node $ip did not register within the retry limit" >&2
+      kubectl --kubeconfig "$KUBECONFIG" --request-timeout=10s get nodes -o wide >&2 || true
       return 1
     fi
 
     echo "Waiting for $name to become Ready..."
 
-    wait_node_ready "$name"
+    wait_node_ready "$name" || return 1
   done
 
   echo "All expected Kubernetes nodes are Ready"
 }
 
 check_cluster_health() {
+  local cp_csv worker_csv
+
+  cp_csv="$(printf '%s\n' $CONTROL_PLANES | paste -sd, -)"
+  worker_csv="$(printf '%s\n' $WORKERS | paste -sd, -)"
+
   echo "Checking Talos cluster health..."
 
-  talosctl \
+  run_checked talosctl \
     --talosconfig "$TALOSCONFIG" \
     --endpoints "$ENDPOINT" \
     --nodes "$ENDPOINT" \
-    health --wait-timeout 10m
+    health \
+    --control-plane-nodes "$cp_csv" \
+    --worker-nodes "$worker_csv" \
+    --wait-timeout 10m || return $?
 
   echo "Talos cluster health: OK"
 }
@@ -192,10 +236,7 @@ check_kubelet_versions() {
 wait_for_nodes_ready() {
   echo "Waiting for all Kubernetes nodes to become Ready..."
 
-  kubectl \
-    --kubeconfig "$KUBECONFIG" \
-    --request-timeout=30s \
-    wait --for=condition=Ready nodes --all --timeout=10m
+  kubectl --kubeconfig "$KUBECONFIG" --request-timeout=0 wait --for=condition=Ready nodes --all --timeout="$NODE_WAIT_TIMEOUT" || return 1
 
   echo "All Kubernetes nodes are Ready"
 }
@@ -223,7 +264,7 @@ if ! CLUSTER_STATE=$(detect_cluster_state $CONTROL_PLANES); then
   exit 1
 fi
 case "$CLUSTER_STATE" in
-  NEW) echo "SKIP: New cluster"; exit 0 ;;
+  NEW) echo "SKIP: New cluster (duration: $((SECONDS - LOG_STARTED_AT))s)"; exit 0 ;;
   INITIALIZED) ;;
   *) echo "ERROR: Unexpected cluster state" >&2; exit 1 ;;
 esac
@@ -316,6 +357,7 @@ if [[ "$NEEDS_UPGRADE" == "false" ]]; then
   echo "=========================================="
   echo " SKIP: Kubernetes API and all kubelets already at v$TARGET_VERSION"
   echo "=========================================="
+  echo "Duration: $((SECONDS - LOG_STARTED_AT))s"
   exit 0
 fi
 
@@ -335,7 +377,8 @@ for attempt in 1 2 3; do
   attempt_log="$TEMP_DIR/upgrade-attempt-$attempt.log"
   echo "Kubernetes upgrade attempt $attempt/3"
   if talosctl --talosconfig "$TALOSCONFIG" --endpoints "$ENDPOINT" --nodes "$ENDPOINT" \
-    upgrade-k8s --to "v$TARGET_VERSION" --manifests-reconcile-timeout 15m 2>&1 | tee "$attempt_log"; then
+    upgrade-k8s --to "v$TARGET_VERSION" --manifests-reconcile-timeout 15m > "$attempt_log" 2>&1; then
+    echo "SUCCESS: Kubernetes upgrade RPC completed"
     break
   fi
 
@@ -344,12 +387,13 @@ for attempt in 1 2 3; do
   if (( attempt == 3 )) ||
      ! grep -qi 'failed pre-pulling images' "$attempt_log" ||
      grep -Eqi '(^|[[:space:]])updating[[:space:]]|x509:|unauthorized|forbidden|authentication failed|permission denied' "$attempt_log" ||
-     ! grep -Ei 'failed to pull|error pulling|error pre-pulling' "$attempt_log" | grep -Eqi 'connection reset by peer|i/o timeout|TLS handshake timeout|temporary failure in name resolution|connection refused|unexpected EOF|network is unreachable|no route to host|host is unreachable'; then
+     ! grep -Ei 'failed to pull|error pulling|error pre-pulling' "$attempt_log" | grep -Ei 'connection reset by peer|i/o timeout|TLS handshake timeout|temporary failure in name resolution|connection refused|unexpected EOF|network is unreachable|no route to host|host is unreachable' >/dev/null; then
+    cat "$attempt_log" >&2
     echo "ERROR: Upgrade failed; automatic retry is not safe or attempts exhausted" >&2
     exit 1
   fi
 
-  echo "Transient pre-pull failure; waiting 30 seconds before retry..."
+  echo "WARN: Transient pre-pull failure; waiting 30 seconds before retry..."
   sleep 30
   wait_for_kubernetes_api
   wait_for_expected_nodes
@@ -398,3 +442,5 @@ fi
 echo "=========================================="
 echo " SUCCESS: Kubernetes reconciled to v$UPDATED_VERSION"
 echo "=========================================="
+
+printf 'Duration: %dm%02ds\n' "$(((SECONDS - LOG_STARTED_AT) / 60))" "$(((SECONDS - LOG_STARTED_AT) % 60))"

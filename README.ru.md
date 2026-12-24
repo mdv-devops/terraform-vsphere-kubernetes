@@ -11,6 +11,7 @@ Terraform-модуль для развёртывания и управления
 - [Требования](#requirements)
 - [Быстрый старт](#quick-start)
 - [Примеры](#examples)
+- [Дополнения](#addons)
 - [Конфигурация](#configuration)
 - [Управление кластером](#cluster-management)
 - [Безопасность](#security)
@@ -25,7 +26,8 @@ Terraform-модуль для развёртывания и управления
 - Защищённое полное удаление кластера.
 - Статическая сеть, VIP Kubernetes API и настройка IPv6 основного интерфейса.
 - Настраиваемые ресурсы VM, CPU Hot Add и Memory Hot Add.
-- Flannel CNI, Metrics Server и опциональный Talos Cloud Controller Manager (CCM).
+- Flannel или Cilium CNI с защитой от смены после развёртывания.
+- Gateway API CRD, интегрированные дополнения и начальное перераспределение Deployment.
 - Вывод сгенерированных kubeconfig и talosconfig.
 
 <a id="requirements"></a>
@@ -33,10 +35,56 @@ Terraform-модуль для развёртывания и управления
 
 - Terraform >= 1.16.0.
 - VMware vSphere с существующим шаблоном Talos VM, datacenter, datastore, сетью, resource pool и папкой VM.
-- Bash, `talosctl`, `kubectl`, `jq` и GNU-совместимые утилиты (`timeout`, `base64`, `tee`, `paste`, `sort`).
-- Сетевой доступ к vCenter, узлам Talos и Kubernetes API.
+- Сетевой доступ к vCenter, узлам Talos, Kubernetes API и необходимым репозиториям провайдеров и дополнений.
 
-Требования к провайдерам указаны в [versions.tf](versions.tf).
+### Локальные утилиты
+
+| Утилита | Требование |
+|---|---|
+| Bash | Доступен в PATH (или задан через `bash_interpreter`) |
+| `talosctl` | Совместим с целевой версией Talos |
+| `kubectl` | Отличается от версии Kubernetes API server не более чем на одну минорную версию |
+| `jq` | Доступен в PATH |
+| `timeout` | Поддерживает аргументы длительности, например `5s` |
+| `base64` | Поддерживает `-d` |
+| `sort` | Поддерживает `-V` |
+
+Также предполагается наличие стандартных консольных утилит (включая `awk`, `sed`, `grep`, `tee`, `paste` и `mktemp`). Helm CLI не требуется: модуль использует Terraform Helm provider.
+
+При обычном планировании Terraform модуль автоматически проверяет семь перечисленных выше зависимостей с помощью [preflight.sh](scripts/preflight.sh). При отсутствии зависимостей или неподдерживаемых параметрах команд планирование завершается с сообщением об ошибке.
+
+### Подготовка окружения
+
+- **Linux:** установите Bash, GNU Coreutils, jq, Terraform, talosctl и kubectl из репозиториев дистрибутива или официальных бинарных файлов.
+- **Windows:** запускайте Terraform из Git Bash, обеспечив доступность необходимых CLI-утилит в PATH. Git Bash должен выбираться раньше других реализаций Bash.
+- **macOS:** установите необходимые утилиты и GNU Coreutils через Homebrew. Системного Bash достаточно для протестированных сценариев.
+
+Для macOS:
+
+```bash
+brew install coreutils jq
+export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"
+```
+
+Для постоянного применения добавьте настройку PATH в файл инициализации оболочки. Terraform, talosctl и kubectl установите отдельно, если они ещё не установлены.
+
+### Протестированные окружения
+
+Следующие версии использовались при кроссплатформенном тестировании жизненного цикла кластера. Они не являются дополнительными минимальными требованиями.
+
+| Компонент | Linux | Windows (Git Bash) | macOS |
+|---|---|---|---|
+| ОС / архитектура | Ubuntu 24.04.4 / amd64 | Windows / amd64 | macOS 26.6.2 / arm64 |
+| Bash | 5.2.21 | 5.2.37 | 3.2.57 |
+| Terraform | 1.17.3 | 1.17.2 | 1.16.6 |
+| talosctl | 1.14.8 | 1.14.6 | 1.14.4 |
+| kubectl | 1.37.4 | Не зафиксирована | 1.22.0* |
+| Helm CLI (необязательный) | 4.3.3 | Не зафиксирована | 3.17.0 |
+| Git | 2.43.0 | Не зафиксирована | 2.50.1 |
+
+\* Тестирование жизненного цикла на macOS прошло успешно с kubectl 1.22.0, однако эта версия выходит за пределы поддерживаемой разницы версий Kubernetes. Используйте совместимую версию kubectl.
+
+Требования к провайдерам указаны в [versions.tf](versions.tf), а выбранные версии — в [lock-файле HA-примера](examples/ha-cluster/.terraform.lock.hcl).
 
 <a id="quick-start"></a>
 ## Быстрый старт
@@ -46,7 +94,7 @@ cd examples/ha-cluster
 cp terraform.tfvars.example terraform.tfvars
 ```
 
-Настройте `terraform.tfvars` для своей инфраструктуры и безопасно передайте пароль vSphere:
+Настройте `terraform.tfvars` для своей инфраструктуры, удалите пример присваивания `vsphere_password` и безопасно передайте пароль:
 
 ```bash
 export TF_VAR_vsphere_password="YOUR_PASSWORD"
@@ -55,6 +103,8 @@ terraform validate
 terraform plan
 terraform apply
 ```
+
+По умолчанию модуль использует Flannel. HA-пример содержит настройки Cilium; для выбора Flannel удалите или закомментируйте секцию CNI до первого развёртывания. Смена CNI существующего кластера не поддерживается.
 
 Экспортируйте конфигурации доступа к кластеру:
 
@@ -74,6 +124,23 @@ kubectl --kubeconfig kubeconfig get nodes
 |---|---|
 | [HA-кластер](examples/ha-cluster/README.ru.md) | Несколько control-plane и worker с VIP API |
 | [Один control-plane](examples/single-control-plane/) | Базовая конфигурация (английский) |
+
+<a id="addons"></a>
+## Дополнения
+
+| Дополнение | По умолчанию в модуле |
+|---|---|
+| [Talos CCM](addons/talos-ccm/README.ru.md) | `false` |
+| [Metrics Server](addons/metrics-server/README.ru.md) | `true` |
+| [cert-manager](addons/cert-manager/README.ru.md) | `false` |
+| [MetalLB](addons/metallb/README.ru.md) | `false` |
+| [Cilium](addons/cilium/README.ru.md) | При `cni = "cilium"` |
+| [Gateway API](addons/gateway-api/README.ru.md) | Всегда |
+| [Prometheus](addons/prometheus/README.ru.md) | `false` |
+
+Большинство дополнений управляется через манифесты Talos. Prometheus устанавливается отдельным Terraform Helm release после синхронизации необходимых ресурсов. CRD Prometheus Operator управляются отдельно и по умолчанию включены.
+
+При выборе Cilium модуль может автоматически создать Gateway с выделенным VIP через LB IPAM и L2 Announcements. MetalLB может одновременно обслуживать обычные LoadBalancer Services без класса. Опциональные [JSON Access Logs](addons/cilium/README.ru.md#gateway-access-logs) включаются через `cilium_gateway_access_logs_enabled` (по умолчанию `false`). Подробнее: [Cilium Gateway API](addons/cilium/README.ru.md#gateway-api).
 
 <a id="configuration"></a>
 ## Конфигурация

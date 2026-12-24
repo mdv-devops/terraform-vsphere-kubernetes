@@ -28,6 +28,13 @@ resource "talos_machine_bootstrap" "this" {
   endpoint             = local.bootstrap_node
   client_configuration = talos_machine_secrets.this.client_configuration
 
+  lifecycle {
+    ignore_changes = [
+      node,
+      endpoint
+    ]
+  }
+
   depends_on = [talos_machine_configuration_apply.this]
 }
 

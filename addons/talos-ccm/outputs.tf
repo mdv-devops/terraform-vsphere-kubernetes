@@ -1,7 +1,7 @@
 output "config_patches" {
   description = "Talos KubeInlineManifestConfig patches for Talos CCM"
 
-  value = var.enabled ? [
+  value = var.talos_ccm_enabled ? [
     yamlencode({
       apiVersion = "v1alpha1"
       kind       = "KubeInlineManifestConfig"
@@ -14,7 +14,7 @@ output "config_patches" {
 output "kubelet_config_patches" {
   description = "Kubelet serving certificate bootstrap patches"
 
-  value = var.enabled ? [
+  value = var.talos_ccm_enabled ? [
     yamlencode({
       apiVersion = "v1alpha1"
       kind       = "KubeletConfig"
@@ -24,4 +24,5 @@ output "kubelet_config_patches" {
       }
     })
   ] : []
+  sensitive = true
 }

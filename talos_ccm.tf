@@ -1,7 +1,7 @@
 module "talos_ccm" {
   source = "./addons/talos-ccm"
 
-  enabled      = var.talos_ccm_enabled
-  helm_version = var.talos_ccm_helm_version
-  replicas     = var.talos_ccm_replicas
+  talos_ccm_enabled      = var.talos_ccm_enabled
+  talos_ccm_helm_version = var.talos_ccm_helm_version
+  talos_ccm_replicas     = var.talos_ccm_replicas
 }

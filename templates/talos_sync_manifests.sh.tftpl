@@ -3,7 +3,9 @@ set -euo pipefail
 umask 077
 
 LOG_FILE="$PWD/talos-sync-manifests.log"
-exec > >(tee "$LOG_FILE") 2>&1
+exec > "$LOG_FILE" 2>&1
+chmod 600 "$LOG_FILE"
+LOG_STARTED_AT=$SECONDS
 
 ENDPOINT="${endpoint}"
 TARGET_VERSION="${kubernetes_version}"
@@ -36,6 +38,18 @@ for tool in talosctl kubectl jq; do
     exit 1
   }
 done
+
+
+run_checked() {
+  local rc
+  if "$@" > "$TEMP_DIR/command.log" 2>&1; then
+    return 0
+  else
+    rc=$?
+    cat "$TEMP_DIR/command.log" >&2
+    return "$rc"
+  fi
+}
 
 check_version() {
   local current
@@ -104,22 +118,100 @@ wait_for_version() {
 }
 
 check_health() {
-  talosctl --endpoints "$CONTROL_PLANE_IPS" --nodes "$ENDPOINT" health --control-plane-nodes "$CONTROL_PLANE_IPS" --worker-nodes "$WORKER_IPS" --wait-timeout 10m
+  run_checked talosctl --endpoints "$CONTROL_PLANE_IPS" --nodes "$ENDPOINT" health --control-plane-nodes "$CONTROL_PLANE_IPS" --worker-nodes "$WORKER_IPS" --wait-timeout 10m || return $?
+  echo "Cluster health: OK"
+}
+
+check_manifests() {
+  local ip
+  local expected
+  local actual
+
+  for ip in $(printf '%s' "$CONTROL_PLANE_IPS" | tr ',' ' '); do
+
+    if ! expected="$(talosctl --endpoints "$ip" --nodes "$ip" get extramanifestsconfigs -o json | jq -r '.spec.extraManifests[] | "\(.priority)-\(.name)"' | sort)"; then
+      echo "WAIT: Cannot retrieve expected manifests from $ip"
+      return 1
+    fi
+
+    if ! actual="$(talosctl --endpoints "$ip" --nodes "$ip" get manifests -o json | jq -r 'select(.metadata.owner == "k8s.ExtraManifestController") | .metadata.id' | sort)"; then
+      echo "WAIT: Cannot retrieve actual manifests from $ip"
+      return 1
+    fi
+
+    if [[ "$expected" != "$actual" ]]; then
+      echo "WAIT: Extra manifests are not synchronized on $ip"
+
+      echo "Expected manifests:"
+      printf '%s\n' "$expected"
+
+      echo "Actual manifests:"
+      printf '%s\n' "$actual"
+
+      return 1
+    fi
+
+    echo "SUCCESS: Extra manifests are synchronized on $ip"
+  done
+
+  return 0
+}
+
+wait_for_manifests() {
+  local timeout=300
+  local interval=5
+  local deadline=$((SECONDS + timeout))
+
+  echo "Waiting for Talos extra manifests..."
+
+  while (( SECONDS < deadline )); do
+    if check_manifests; then
+      return 0
+    fi
+
+    echo "Retrying in $interval seconds..."
+    sleep "$interval"
+  done
+
+  echo "ERROR: Talos manifests check timeout after $timeout seconds" >&2
+  return 1
+}
+
+reconcile_manifests() {
+  local max_attempts=3
+  local interval=5
+  local attempt
+
+  for ((attempt=1; attempt<=max_attempts; attempt++)); do
+    echo "Reconciling Kubernetes manifests (attempt $attempt/$max_attempts)..."
+
+    if talosctl --endpoints "$ENDPOINT" --nodes "$ENDPOINT" upgrade-k8s --to "v$TARGET_VERSION" --with-docs=false --with-examples=false --manifests-reconcile-timeout 15m > "$TEMP_DIR/reconcile.log" 2>&1; then
+      echo "SUCCESS: Manifest reconciliation completed"
+      return 0
+    fi
+
+    echo "WARN: Manifest reconciliation failed on attempt $attempt/$max_attempts"
+
+    if (( attempt < max_attempts )); then
+      echo "Retrying in $interval seconds..."
+      sleep "$interval"
+
+      wait_for_manifests || return 1
+    fi
+  done
+
+  echo "ERROR: Manifest reconciliation failed after $max_attempts attempts; output suppressed to protect secrets" >&2
+  return 1
 }
 
 echo "=== Sync Kubernetes manifests at v$TARGET_VERSION ==="
 
 wait_for_version
-check_health
-
-if ! talosctl --endpoints "$ENDPOINT" --nodes "$ENDPOINT" upgrade-k8s \
-    --to "v$TARGET_VERSION" --with-docs=false --with-examples=false \
-    --manifests-reconcile-timeout 15m > "$TEMP_DIR/reconcile.log" 2>&1; then
-  echo "ERROR: Manifest reconciliation failed; output suppressed to protect secrets" >&2
-  exit 1
-fi
-
+wait_for_manifests
+reconcile_manifests
 wait_for_version
 check_health
 
 echo "SUCCESS: Kubernetes manifest reconciliation completed"
+
+printf 'Duration: %dm%02ds\n' "$(((SECONDS - LOG_STARTED_AT) / 60))" "$(((SECONDS - LOG_STARTED_AT) % 60))"

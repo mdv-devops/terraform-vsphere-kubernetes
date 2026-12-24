@@ -10,6 +10,7 @@ Terraform module for deploying and managing Talos Linux Kubernetes clusters on V
 - [Requirements](#requirements)
 - [Quick start](#quick-start)
 - [Examples](#examples)
+- [Addons](#addons)
 - [Configuration](#configuration)
 - [Cluster management](#cluster-management)
 - [Security](#security)
@@ -23,17 +24,64 @@ Terraform module for deploying and managing Talos Linux Kubernetes clusters on V
 - Guarded full cluster destruction.
 - Static networking, Kubernetes API VIP and configurable primary-interface IPv6.
 - Configurable VM resources, CPU Hot Add and Memory Hot Add.
-- Flannel CNI, Metrics Server and optional Talos Cloud Controller Manager (CCM).
+- Flannel or Cilium CNI with protection against changes after deployment.
+- Gateway API CRDs, integrated addons and initial Deployment rebalance.
 - Generated kubeconfig and talosconfig outputs.
 
 ## Requirements
 
 - Terraform >= 1.16.0.
 - VMware vSphere with an existing Talos VM template, datacenter, datastore, network, resource pool and VM folder.
-- Bash, `talosctl`, `kubectl`, `jq` and GNU-compatible command-line utilities (including `timeout`, `base64`, `tee`, `paste` and `sort`).
-- Network access to vCenter, Talos nodes and the Kubernetes API.
+- Network access to vCenter, Talos nodes, the Kubernetes API and the required provider and addon repositories.
 
-See [versions.tf](versions.tf) for provider requirements.
+### Local tools
+
+| Tool | Requirement |
+|---|---|
+| Bash | Available in PATH (or configured via `bash_interpreter`) |
+| `talosctl` | Compatible with the target Talos version |
+| `kubectl` | Within one minor version of the Kubernetes API server |
+| `jq` | Available in PATH |
+| `timeout` | Supports duration arguments such as `5s` |
+| `base64` | Supports `-d` |
+| `sort` | Supports `-V` |
+
+Standard shell utilities (including `awk`, `sed`, `grep`, `tee`, `paste` and `mktemp`) are also expected to be available. The Helm CLI is not required; the module uses the Terraform Helm provider.
+
+The module automatically checks the seven local dependencies listed above during normal Terraform planning using [preflight.sh](scripts/preflight.sh). Missing dependencies or unsupported command options cause planning to fail with an error message.
+
+### Platform setup
+
+- **Linux:** install Bash, GNU Coreutils, jq, Terraform, talosctl and kubectl using your distribution's packages or official binaries.
+- **Windows:** run Terraform from Git Bash with the required CLI tools available in PATH. Ensure Git Bash is selected before any other Bash implementation.
+- **macOS:** install the required tools and GNU Coreutils using Homebrew. The system Bash is sufficient for the tested scenarios.
+
+On macOS:
+
+```bash
+brew install coreutils jq
+export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"
+```
+
+Add the PATH setting to your shell startup file to make it persistent. Install Terraform, talosctl and kubectl separately if not already available.
+
+### Tested environments
+
+The following versions were used during cross-platform lifecycle testing. They are not additional minimum version requirements.
+
+| Component | Linux | Windows (Git Bash) | macOS |
+|---|---|---|---|
+| OS / architecture | Ubuntu 24.04.4 / amd64 | Windows / amd64 | macOS 26.6.2 / arm64 |
+| Bash | 5.2.21 | 5.2.37 | 3.2.57 |
+| Terraform | 1.17.3 | 1.17.2 | 1.16.6 |
+| talosctl | 1.14.8 | 1.14.6 | 1.14.4 |
+| kubectl | 1.37.4 | Not recorded | 1.22.0* |
+| Helm CLI (optional) | 4.3.3 | Not recorded | 3.17.0 |
+| Git | 2.43.0 | Not recorded | 2.50.1 |
+
+\* The macOS lifecycle tests succeeded with kubectl 1.22.0, but this version is outside the supported Kubernetes version skew. Use a compatible kubectl version instead.
+
+See [versions.tf](versions.tf) for provider requirements and the [HA example lock file](examples/ha-cluster/.terraform.lock.hcl) for resolved provider versions.
 
 ## Quick start
 
@@ -42,7 +90,7 @@ cd examples/ha-cluster
 cp terraform.tfvars.example terraform.tfvars
 ```
 
-Edit `terraform.tfvars` for your environment and provide the vSphere password securely:
+Edit `terraform.tfvars` for your environment, remove the example `vsphere_password` assignment, and provide the password securely:
 
 ```bash
 export TF_VAR_vsphere_password="YOUR_PASSWORD"
@@ -51,6 +99,8 @@ terraform validate
 terraform plan
 terraform apply
 ```
+
+The module defaults to Flannel. The HA example includes Cilium settings; remove or comment out the CNI section before initial deployment to use Flannel. Changing the CNI of an existing cluster is not supported.
 
 Export cluster credentials:
 
@@ -69,6 +119,22 @@ See the [deployment guide](examples/ha-cluster/README.md#deployment) for details
 |---|---|
 | [HA cluster](examples/ha-cluster/) | Multiple control-plane and worker nodes with an API VIP |
 | [Single control-plane](examples/single-control-plane/) | Basic cluster configuration |
+
+## Addons
+
+| Addon | Module default |
+|---|---|
+| [Talos CCM](addons/talos-ccm/README.md) | `false` |
+| [Metrics Server](addons/metrics-server/README.md) | `true` |
+| [cert-manager](addons/cert-manager/README.md) | `false` |
+| [MetalLB](addons/metallb/README.md) | `false` |
+| [Cilium](addons/cilium/README.md) | When `cni = "cilium"` |
+| [Gateway API](addons/gateway-api/README.md) | Always |
+| [Prometheus](addons/prometheus/README.md) | `false` |
+
+Most addons are managed through Talos manifests. Prometheus is installed as a separate Terraform Helm release after prerequisite reconciliation. Prometheus Operator CRDs are managed separately and enabled by default.
+
+With Cilium selected, the module can bootstrap a Gateway with a dedicated VIP using LB IPAM and L2 Announcements. MetalLB can coexist and handle ordinary LoadBalancer Services without a class. Optional [JSON access logs](addons/cilium/README.md#gateway-access-logs) are enabled through `cilium_gateway_access_logs_enabled` (default `false`). See [Cilium Gateway API](addons/cilium/README.md#gateway-api).
 
 ## Configuration
 

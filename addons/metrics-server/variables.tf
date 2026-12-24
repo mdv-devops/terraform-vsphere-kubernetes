@@ -1,22 +1,22 @@
-variable "enabled" {
+variable "metrics_server_enabled" {
   description = "Enable Metrics Server"
   type        = bool
   default     = true
 }
 
-variable "helm_version" {
+variable "metrics_server_helm_version" {
   description = "Metrics Server Helm chart version"
   type        = string
   default     = "3.14.0"
 }
 
-variable "replicas" {
+variable "metrics_server_replicas" {
   description = "Number of Metrics Server replicas"
   type        = number
   default     = 2
 
   validation {
-    condition     = var.replicas >= 1
+    condition     = var.metrics_server_replicas >= 1
     error_message = "Replicas must be at least 1."
   }
 }
@@ -45,12 +45,12 @@ variable "chart" {
   default     = "metrics-server"
 }
 
-variable "kubelet_insecure_tls" {
+variable "metrics_server_kubelet_insecure_tls" {
   description = "Disable kubelet serving certificate verification"
   type        = bool
   default     = true
 }
-variable "helm_values" {
+variable "metrics_server_helm_values" {
   description = "Additional Metrics Server Helm values"
   type        = any
   default = {
@@ -72,4 +72,10 @@ variable "helm_values" {
       }
     }
   }
+}
+
+variable "prometheus_enabled" {
+  description = "Enable Prometheus ServiceMonitor for Metrics Server."
+  type        = bool
+  default     = false
 }

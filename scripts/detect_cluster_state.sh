@@ -4,9 +4,12 @@ detect_cluster_state() {
     local timeout_seconds="${CLUSTER_DETECTION_TIMEOUT:-300}"
     local retry_interval=10
     local deadline=$((SECONDS + timeout_seconds))
+    local started_at=$SECONDS
 
     local node members files
     local initialized unknown remaining request_timeout
+    local attempt=0 sleep_time elapsed
+    local error_dir
 
     if [[ "$#" -eq 0 ]]; then
         echo "ERROR: No control-plane nodes provided" >&2
@@ -14,9 +17,18 @@ detect_cluster_state() {
         return 1
     fi
 
+    if ! error_dir="$(mktemp -d)"; then
+        echo "ERROR: Cannot create temporary directory" >&2
+        echo "UNKNOWN"
+        return 1
+    fi
+
+    echo "Detecting cluster state..." >&2
+
     while true; do
         initialized=0
         unknown=0
+        attempt=$((attempt + 1))
 
         for node in "$@"; do
             remaining=$((deadline - SECONDS))
@@ -28,20 +40,17 @@ detect_cluster_state() {
 
             request_timeout=$((remaining < 15 ? remaining : 15))
 
-            echo "Checking control-plane: $node" >&2
-
             if ! members=$(timeout "${request_timeout}s" talosctl \
                 --nodes "$node" \
                 --endpoints "$node" \
-                get etcdmembers -o json); then
+                get etcdmembers -o json \
+                2>"$error_dir/$node-members.log"); then
 
-                echo "Cannot query etcdmembers on $node" >&2
                 unknown=1
                 continue
             fi
 
             if [[ -n "$members" ]]; then
-                echo "Etcd membership found on $node" >&2
                 initialized=1
             fi
 
@@ -58,32 +67,38 @@ detect_cluster_state() {
                 timeout "${request_timeout}s" talosctl \
                 --nodes "$node" \
                 --endpoints "$node" \
-                ls /var/lib/etcd); then
+                ls /var/lib/etcd \
+                2>"$error_dir/$node-files.log"); then
 
-                echo "Cannot inspect etcd directory on $node" >&2
                 unknown=1
                 continue
             fi
 
             if grep -qx 'member' <<< "$files"; then
-                echo "Persistent etcd data found on $node" >&2
                 initialized=1
 
             elif [[ "$files" == "." ]]; then
-                echo "Etcd directory is empty on $node" >&2
+                :
 
             else
-                echo "Unexpected etcd directory content on $node" >&2
+                printf 'Unexpected etcd directory content on %s:\n%s\n' \
+                    "$node" "$files" >> "$error_dir/$node-files.log"
                 unknown=1
             fi
         done
 
         if [[ "$initialized" -eq 1 ]]; then
+            rm -rf "$error_dir"
+            elapsed=$((SECONDS - started_at))
+            echo "Cluster state detected: INITIALIZED (${elapsed}s)" >&2
             echo "INITIALIZED"
             return 0
         fi
 
         if [[ "$unknown" -eq 0 ]]; then
+            rm -rf "$error_dir"
+            elapsed=$((SECONDS - started_at))
+            echo "Cluster state detected: NEW (${elapsed}s)" >&2
             echo "NEW"
             return 0
         fi
@@ -91,14 +106,27 @@ detect_cluster_state() {
         remaining=$((deadline - SECONDS))
 
         if (( remaining <= 0 )); then
-            echo "Cluster state detection timed out" >&2
+            echo "ERROR: Cluster state detection timed out" >&2
+
+            for node in "$error_dir"/*.log; do
+                if [[ -s "$node" ]]; then
+                    echo "=== $(basename "$node") ===" >&2
+                    cat "$node" >&2
+                fi
+            done
+
+            rm -rf "$error_dir"
             echo "UNKNOWN"
             return 1
         fi
 
-        local sleep_time=$((remaining < retry_interval ? remaining : retry_interval))
+        sleep_time=$((remaining < retry_interval ? remaining : retry_interval))
 
-        echo "Retrying in ${sleep_time}s..." >&2
+        if (( attempt == 1 || attempt % 6 == 0 )); then
+            elapsed=$((SECONDS - started_at))
+            echo "Waiting for cluster state detection (${elapsed}s elapsed)..." >&2
+        fi
+
         sleep "$sleep_time"
     done
 }

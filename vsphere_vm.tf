@@ -33,7 +33,7 @@ resource "vsphere_virtual_machine" "this" {
 
   vapp {
     properties = {
-      "talos.config" = base64encode(data.talos_machine_configuration.this[each.key].machine_configuration)
+      "talos.config" = base64encode(data.talos_machine_configuration.initial[each.key].machine_configuration)
     }
   }
   lifecycle {
@@ -43,4 +43,8 @@ resource "vsphere_virtual_machine" "this" {
   }
   wait_for_guest_net_timeout = 0
   wait_for_guest_ip_timeout  = 0
+  depends_on = [
+    terraform_data.cni_guard,
+    terraform_data.decommission_journal
+  ]
 }

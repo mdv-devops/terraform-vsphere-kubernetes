@@ -57,10 +57,6 @@ variable "talos_machine_configuration_apply_mode" {
     error_message = "Apply mode must be auto, no_reboot, or staged."
   }
 }
-variable "bootstrap_node_name" {
-  description = "Full control-plane node name (pool name + hyphen + node key); keep stable after bootstrap"
-  type        = string
-}
 variable "control_plane_vip" {
   description = "Virtual IP address for the Kubernetes API"
   type        = string
@@ -68,7 +64,6 @@ variable "control_plane_vip" {
 }
 variable "control_plane_nodepools" {
   type = list(object({
-    name                   = string
     cpu_hot_add_enabled    = optional(bool, false)
     memory_hot_add_enabled = optional(bool, false)
     nodes = map(object({
@@ -87,7 +82,6 @@ variable "control_plane_nodepools" {
 }
 variable "worker_nodepools" {
   type = list(object({
-    name                   = string
     cpu_hot_add_enabled    = optional(bool, false)
     memory_hot_add_enabled = optional(bool, false)
     nodes = map(object({
@@ -136,7 +130,14 @@ variable "bash_interpreter" {
   description = "Bash interpreter used by Talos lifecycle scripts"
   type        = string
   default     = "bash"
+  nullable    = false
+
+  validation {
+    condition     = trimspace(var.bash_interpreter) != ""
+    error_message = "bash_interpreter must not be empty."
+  }
 }
+
 #=============== Metrics Server ===============
 
 variable "metrics_server_enabled" {
@@ -185,4 +186,295 @@ variable "talos_ccm_replicas" {
     condition     = var.talos_ccm_replicas >= 1 && floor(var.talos_ccm_replicas) == var.talos_ccm_replicas
     error_message = "Talos CCM replicas must be a positive integer."
   }
+}
+
+#=============== cert-manager ===============
+
+variable "cert_manager_enabled" {
+  description = "Enable cert-manager"
+  type        = bool
+  default     = false
+}
+
+variable "cert_manager_helm_version" {
+  description = "cert-manager Helm chart version"
+  type        = string
+  default     = "v1.21.3"
+}
+
+variable "cert_manager_replicas" {
+  description = "Number of replicas for each cert-manager component"
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.cert_manager_replicas >= 1 && floor(var.cert_manager_replicas) == var.cert_manager_replicas
+    error_message = "cert-manager replicas must be a positive integer."
+  }
+}
+
+variable "cert_manager_helm_values" {
+  description = "Additional cert-manager Helm values"
+  type        = any
+  default     = {}
+}
+
+#=============== Addon rebalance ===============
+
+variable "rebalance_addons_enabled" {
+  description = "Restart replicated Deployments across all namespaces once after cluster bootstrap."
+  type        = bool
+  default     = true
+}
+
+variable "rebalance_addons_timeout" {
+  description = "Timeout in seconds (with s suffix) for each Deployment rollout."
+  type        = string
+  default     = "300s"
+
+  validation {
+    condition     = can(regex("^[1-9][0-9]*s$", var.rebalance_addons_timeout))
+    error_message = "rebalance_addons_timeout must be a positive duration in seconds, e.g. 300s."
+  }
+}
+
+#=============== MetalLB ===============
+
+variable "metallb_enabled" {
+  description = "Enable MetalLB"
+  type        = bool
+  default     = false
+}
+
+variable "metallb_helm_version" {
+  description = "MetalLB Helm chart version"
+  type        = string
+  default     = "0.16.2"
+}
+
+variable "metallb_helm_values" {
+  description = "Additional MetalLB Helm values"
+  type        = any
+  default     = {}
+}
+
+variable "metallb_ip_address_pools" {
+  description = "MetalLB IP address pools."
+
+  type = map(object({
+    addresses       = list(string)
+    auto_assign     = optional(bool, true)
+    avoid_buggy_ips = optional(bool, false)
+  }))
+
+  default = {}
+
+  validation {
+    condition = alltrue([
+      for pool in values(var.metallb_ip_address_pools) :
+      length(pool.addresses) > 0
+    ])
+
+    error_message = "Each MetalLB pool must contain at least one address or range."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for pool in values(var.metallb_ip_address_pools) : [
+        for address in pool.addresses :
+        can(cidrhost(address, 0)) || try(
+          length(split("-", address)) == 2 &&
+          (
+            (
+              can(cidrnetmask("${split("-", address)[0]}/32")) &&
+              can(cidrnetmask("${split("-", address)[1]}/32"))
+            ) ||
+            (
+              strcontains(split("-", address)[0], ":") &&
+              strcontains(split("-", address)[1], ":") &&
+              can(cidrhost("${split("-", address)[0]}/128", 0)) &&
+              can(cidrhost("${split("-", address)[1]}/128", 0))
+            )
+          ),
+          false
+        )
+      ]
+    ]))
+
+    error_message = "MetalLB pool addresses must be valid IPv4 or IPv6 CIDRs or IP ranges with matching address families."
+  }
+}
+
+variable "metallb_l2_advertisements" {
+  description = "MetalLB L2 advertisements. An empty pool list selects all pools."
+  type = map(object({
+    ip_address_pools = optional(list(string), [])
+    interfaces       = optional(list(string), [])
+    node_selectors = optional(list(object({
+      matchLabels = optional(map(string), {})
+      matchExpressions = optional(list(object({
+        key      = string
+        operator = string
+        values   = optional(list(string), [])
+      })), [])
+    })), [])
+  }))
+  default = {}
+  validation {
+    condition = alltrue(flatten([
+      for advertisement in values(var.metallb_l2_advertisements) : [
+        for pool in advertisement.ip_address_pools : contains(keys(var.metallb_ip_address_pools), pool)
+      ]
+    ]))
+    error_message = "L2 advertisements must reference pools defined in ip_address_pools."
+  }
+}
+
+#======= Kubernetes Gateway API ========
+variable "gateway_api_version" {
+  description = "Gateway API CRDs version."
+  type        = string
+  default     = "v1.6.3"
+
+  validation {
+    condition     = can(regex("^v[0-9]+\\.[0-9]+\\.[0-9]+$", var.gateway_api_version))
+    error_message = "Gateway API version must use the vX.Y.Z format."
+  }
+}
+
+#=============== Cilium ===============
+
+variable "cni" {
+  description = "Container Network Interface used by the cluster."
+  type        = string
+  default     = "flannel"
+
+  validation {
+    condition     = contains(["flannel", "cilium"], var.cni)
+    error_message = "CNI must be either flannel or cilium."
+  }
+}
+
+variable "cilium_helm_version" {
+  description = "Cilium Helm chart version."
+  type        = string
+  default     = "1.20.5"
+}
+
+variable "cilium_helm_values" {
+  description = "Additional Cilium Helm values."
+  type        = any
+  default     = {}
+}
+
+variable "cilium_operator_replicas" {
+  description = "Number of Cilium operator replicas."
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.cilium_operator_replicas >= 1 && floor(var.cilium_operator_replicas) == var.cilium_operator_replicas
+    error_message = "Cilium operator replicas must be a positive integer."
+  }
+}
+
+variable "cilium_kube_proxy_replacement" {
+  description = "Enable Cilium kube-proxy replacement."
+  type        = bool
+  default     = true
+}
+
+variable "cilium_hubble_enabled" {
+  description = "Enable Hubble and Hubble Relay."
+  type        = bool
+  default     = true
+}
+
+variable "cilium_hubble_ui_enabled" {
+  description = "Enable Hubble UI."
+  type        = bool
+  default     = true
+
+  validation {
+    condition     = !var.cilium_hubble_ui_enabled || var.cilium_hubble_enabled
+    error_message = "Hubble UI requires Hubble to be enabled."
+  }
+}
+
+variable "cilium_gateway_api_enabled" {
+  description = "Enable Cilium Gateway API support."
+  type        = bool
+  default     = true
+
+  validation {
+    condition     = !var.cilium_gateway_api_enabled || var.cilium_kube_proxy_replacement
+    error_message = "Cilium Gateway API requires kube-proxy replacement."
+  }
+}
+
+#===== Cilium Gateway configuration =====
+
+variable "cilium_load_balancer_ip_pools" {
+  description = "Cilium LoadBalancer IP address pools."
+  type = map(object({
+    blocks = list(object({
+      start = string
+      stop  = string
+    }))
+    disabled = optional(bool, false)
+    service_selector = optional(object({
+      matchLabels = optional(map(string), {})
+      matchExpressions = optional(list(object({
+        key      = string
+        operator = string
+        values   = optional(list(string), [])
+      })), [])
+    }))
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for pool in values(var.cilium_load_balancer_ip_pools) : length(pool.blocks) > 0])
+    error_message = "Each Cilium pool must contain at least one address range."
+  }
+}
+
+variable "cilium_gateway_access_logs_enabled" {
+  description = "Enable JSON access logs for Cilium Gateway API."
+  type        = bool
+  default     = false
+}
+
+#=============== Prometheus ===============
+
+variable "prometheus_enabled" {
+  description = "Enable kube-prometheus-stack"
+  type        = bool
+  default     = false
+}
+
+variable "prometheus_helm_version" {
+  description = "Version of the kube-prometheus-stack Helm chart"
+  type        = string
+  default     = "94.6.0"
+}
+
+variable "prometheus_helm_values" {
+  description = "Additional Helm values for kube-prometheus-stack"
+  type        = any
+  default     = {}
+}
+
+#============= Prometheus CRDS =============
+
+variable "prometheus_operator_crds_enabled" {
+  description = "Enable Prometheus Operator CRDs."
+  type        = bool
+  default     = true
+}
+
+variable "prometheus_operator_crds_version" {
+  description = "Version of Prometheus Operator CRDs."
+  type        = string
+  default     = "v0.95.2"
 }

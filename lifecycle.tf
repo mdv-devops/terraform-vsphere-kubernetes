@@ -196,10 +196,17 @@ resource "terraform_data" "sync_manifests" {
     var.talos_version,
 
     nonsensitive(sha256(jsonencode({
-      ccm     = module.talos_ccm.config_patches
-      kubelet = module.talos_ccm.kubelet_config_patches
-      metrics = module.metrics_server.config_patches
-      flannel = var.flannel_backend_port
+      gateway_api              = module.gateway_api.config_patches
+      ccm                      = module.talos_ccm.config_patches
+      kubelet                  = module.talos_ccm.kubelet_config_patches
+      metrics                  = module.metrics_server.config_patches
+      cert_manager             = module.cert_manager.config_patches
+      metallb                  = module.metallb.config_patches
+      cilium                   = module.cilium.config_patches
+      prometheus_operator_crds = local.prometheus_operator_crds_config_patches
+      prometheus               = module.prometheus.config_patches
+      cni                      = var.cni
+      flannel                  = var.flannel_backend_port
     })))
   ]
 
@@ -238,6 +245,52 @@ resource "terraform_data" "sync_manifests" {
   }
 }
 
+resource "terraform_data" "rebalance_addons" {
+  count = var.rebalance_addons_enabled ? 1 : 0
+
+  triggers_replace = [talos_machine_bootstrap.this.id]
+
+  lifecycle {
+    replace_triggered_by = [talos_machine_bootstrap.this]
+  }
+
+  provisioner "local-exec" {
+    interpreter = [var.bash_interpreter, "-c"]
+    command     = <<-EOT
+      set -euo pipefail
+      umask 077
+      script_file=$(mktemp)
+      trap 'rm -f "$script_file"' EXIT
+      printf '%s' "$LIFECYCLE_SCRIPT_B64" | base64 -d > "$script_file"
+      unset LIFECYCLE_SCRIPT_B64
+      bash -n "$script_file"
+      bash "$script_file"
+    EOT
+
+    environment = {
+      LIFECYCLE_SCRIPT_B64 = base64encode(replace(file("${path.module}/scripts/kubernetes_rebalance_addons.sh"), "\r\n", "\n"))
+      EXPECTED_NODES       = join(" ", keys(local.nodes))
+      ROLLOUT_TIMEOUT      = var.rebalance_addons_timeout
+      TALOSCONFIG_CONTENT  = data.talos_client_configuration.this.talos_config
+      KUBECONFIG_CONTENT   = talos_cluster_kubeconfig.this.kubeconfig_raw
+      CONTROL_PLANE_IPS    = join(",", [for node in values(local.control_plane_nodes) : split("/", node.ip_address)[0]])
+      WORKER_IPS           = join(",", [for node in values(local.worker_nodes) : split("/", node.ip_address)[0]])
+      ENDPOINT             = local.bootstrap_node
+    }
+    quiet = true
+  }
+
+  provisioner "local-exec" {
+    interpreter = [var.bash_interpreter, "-c"]
+    command     = "if [ -f kubernetes-rebalance-addons.log ]; then cat kubernetes-rebalance-addons.log && rm -f kubernetes-rebalance-addons.log; fi"
+  }
+
+  depends_on = [
+    terraform_data.sync_manifests,
+    helm_release.prometheus
+  ]
+}
+
 resource "terraform_data" "control_plane_decommission" {
   for_each = local.control_plane_nodes
 
@@ -255,6 +308,7 @@ resource "terraform_data" "control_plane_decommission" {
         vm_id                                 = vsphere_virtual_machine.this[each.key].id
         node_name                             = each.key
         node_ip                               = split("/", each.value.ip_address)[0]
+        journal_id                            = terraform_data.decommission_journal[each.key].id
         node_role                             = "controlplane"
         cluster_name                          = var.cluster_name
 
@@ -323,6 +377,7 @@ resource "terraform_data" "worker_decommission" {
         node_drain_delete_emptydir_data_guard = var.node_drain_delete_emptydir_data_guard
         vm_id                                 = vsphere_virtual_machine.this[each.key].id
         node_name                             = each.key
+        journal_id                            = ""
         node_ip                               = split("/", each.value.ip_address)[0]
         node_role                             = "worker"
         cluster_name                          = var.cluster_name
@@ -377,5 +432,53 @@ resource "terraform_data" "worker_decommission" {
     interpreter = [self.input.bash_interpreter, "-c"]
 
     command = "if [ -f 'decommission-${self.input.name}.log' ]; then cat 'decommission-${self.input.name}.log' && rm -f 'decommission-${self.input.name}.log'; fi"
+  }
+}
+
+resource "terraform_data" "decommission_journal" {
+  for_each = local.control_plane_nodes
+
+  input = {
+    bash_interpreter = var.bash_interpreter
+  }
+
+  provisioner "local-exec" {
+    when        = destroy
+    interpreter = [self.input.bash_interpreter, "-c"]
+
+    command = <<-EOT
+      set -euo pipefail
+
+      for journal in ".terraform/decommission-$JOURNAL_ID-"*.members ".terraform/decommission-$JOURNAL_ID-"*.members.tmp; do
+        [[ -e "$journal" ]] || continue
+        printf 'Removing decommission journal: %s\n' "$journal"
+        rm -f -- "$journal"
+      done
+    EOT
+
+    environment = {
+      JOURNAL_ID = self.id
+    }
+  }
+}
+
+resource "terraform_data" "cni_guard" {
+  input = var.cni
+
+  lifecycle {
+    ignore_changes = [input]
+
+    postcondition {
+      condition = self.input == var.cni
+
+      error_message = <<-EOT
+        Changing the CNI of an existing cluster is not supported.
+
+        Current cluster CNI: ${self.input}
+        Requested CNI: ${var.cni}
+
+        Destroy and recreate the cluster to change the CNI.
+      EOT
+    }
   }
 }

@@ -8,12 +8,14 @@
 ## Содержание
 
 - [Предварительные требования](#prerequisites)
+- [Подготовка vSphere](#vsphere-preparation)
 - [Развёртывание](#deployment)
 - [Доступ к кластеру](#accessing-the-cluster)
 - [Группы узлов](#nodepools)
 - [Сеть](#networking)
 - [Дополнения Kubernetes](#kubernetes-addons)
 - [Настройка жизненного цикла](#lifecycle-configuration)
+- [Начальное перераспределение Deployment](#initial-deployment-rebalance)
 - [Масштабирование кластера](#cluster-scaling)
 - [Обновление Talos OS](#talos-os-upgrades)
 - [Обновление Kubernetes](#kubernetes-upgrades)
@@ -26,6 +28,11 @@
 
 См. [требования модуля](../../README.ru.md#requirements). Для необязательной проверки сертификатов kubelet дополнительно требуется OpenSSL.
 
+<a id="vsphere-preparation"></a>
+## Подготовка vSphere
+
+Подготовьте существующий шаблон Talos VM, datacenter, datastore, сеть, resource pool и папку VM. Укажите `vsphere_server`, `vsphere_user`, `vsphere_datacenter`, `vsphere_datastore`, `vsphere_network`, `vsphere_resource_pool`, `vsphere_folder` и `talos_template_name` в конфигурации примера. По умолчанию `bash_interpreter` имеет значение `bash`. Если Bash недоступен в PATH или требуется использовать конкретную установку Bash, укажите полный путь к исполняемому файлу через `bash_interpreter`.
+
 <a id="deployment"></a>
 ## Развёртывание
 
@@ -37,7 +44,7 @@ cp terraform.tfvars.example terraform.tfvars
 
 В `terraform.tfvars` настройте ресурсы vSphere, шаблон Talos, имя кластера, группы узлов, сеть, версии и дополнения. Полная конфигурация приведена в [terraform.tfvars.example](terraform.tfvars.example).
 
-Безопасно передайте пароль vSphere:
+Удалите пример присваивания `vsphere_password` из `terraform.tfvars` и безопасно передайте пароль:
 
 ```bash
 export TF_VAR_vsphere_password="YOUR_PASSWORD"
@@ -73,18 +80,22 @@ talosctl --endpoints 192.168.43.10 --nodes 192.168.43.10 health --control-plane-
 <a id="nodepools"></a>
 ## Группы узлов
 
-Настройте `control_plane_nodepools` и `worker_nodepools` в `terraform.tfvars`. Каждая группа содержит имя, параметры CPU и Memory Hot Add и карту узлов. Для каждого узла задаются CPU, память, размер диска, статический IP, шлюз и DNS-серверы.
+Настройте `control_plane_nodepools` и `worker_nodepools` в `terraform.tfvars`. Каждая группа содержит параметры CPU и Memory Hot Add и карту узлов. Для каждого узла задаются CPU, память, размер диска, статический IP, шлюз и DNS-серверы.
 
-Имена VM формируются по шаблону `<nodepool-name>-<node-name>`, например `talos-control-plane-1` или `talos-worker-1`.
-
-Укажите полное имя первого control-plane в `bootstrap_node_name`. Не меняйте его без необходимости после bootstrap. Для HA предпочтительны три control-plane.
+Имена VM формируются по шаблону `<cluster-name>-<node-name>`, например `talos-kubernetes-control-plane-1` или `talos-kubernetes-worker-1`.
 
 <a id="networking"></a>
 ## Сеть
 
 Настройте статические IP, шлюзы, DNS и NTP для своей инфраструктуры. VIP Kubernetes API (`control_plane_vip`) должен быть свободен и доступен в выбранной сети. Для доступа к Talos API используйте реальные адреса control-plane, а не Kubernetes VIP.
 
-В качестве CNI устанавливается Flannel.
+По умолчанию модуль использует Flannel (`cni = "flannel"`). В `terraform.tfvars.example` приведена готовая конфигурация Cilium (`cni = "cilium"`). Для использования Flannel удалите или закомментируйте всю секцию CNI до первого развёртывания.
+
+**Смена CNI после развёртывания запрещена.** Для выбора другого CNI полностью удалите кластер с исходной конфигурацией CNI, затем создайте новый.
+
+При выборе Cilium по умолчанию включены kube-proxy replacement, Hubble, Hubble Relay, Hubble UI и Gateway API controller. Подробнее: [Cilium](../../addons/cilium/README.ru.md).
+
+Gateway API CRD устанавливаются независимо от CNI. При Flannel контроллер Gateway API устанавливается отдельно, если он необходим. Подробнее: [Gateway API](../../addons/gateway-api/README.ru.md).
 
 ```hcl
 ipv6_enabled = false
@@ -95,66 +106,26 @@ ipv6_enabled = false
 <a id="kubernetes-addons"></a>
 ## Дополнения Kubernetes
 
-Дополнения развёртываются через inline-манифесты Talos, сформированные из Helm-чартов, без отдельных Terraform Helm releases.
+Большинство дополнений управляется через манифесты Talos. Prometheus устанавливается отдельным Terraform Helm release после синхронизации необходимых ресурсов. CRD Prometheus Operator управляются отдельно и по умолчанию включены. Настройка выполняется в `terraform.tfvars`.
 
-| Переменная | По умолчанию | Описание |
-|---|---|---|
-| `talos_ccm_enabled` | `false` | Включить одобрение serving CSR kubelet |
-| `talos_ccm_helm_version` | `"0.5.8"` | Версия чарта Talos CCM |
-| `talos_ccm_replicas` | `2` | Количество реплик CCM |
-| `metrics_server_enabled` | `true` | Включить Metrics Server |
-| `metrics_server_helm_version` | `"3.14.0"` | Версия чарта Metrics Server |
-| `metrics_server_replicas` | `2` | Количество реплик Metrics Server |
+| Дополнение | В HA-примере |
+|---|---|
+| [Talos CCM](../../addons/talos-ccm/README.ru.md) | `true` |
+| [Metrics Server](../../addons/metrics-server/README.ru.md) | `true` |
+| [cert-manager](../../addons/cert-manager/README.ru.md) | `false` |
+| [MetalLB](../../addons/metallb/README.ru.md) | `false` |
+| [Cilium](../../addons/cilium/README.ru.md) | `cni = "cilium"` |
+| [Gateway API](../../addons/gateway-api/README.ru.md) | Всегда |
+| [Prometheus](../../addons/prometheus/README.ru.md) | `false` |
 
-Пример конфигурации:
+Для включения мониторинга добавьте в `terraform.tfvars`:
 
 ```hcl
-talos_ccm_enabled      = true
-talos_ccm_helm_version = "0.5.8"
-talos_ccm_replicas     = 2
-metrics_server_enabled      = true
-metrics_server_helm_version = "3.14.0"
-metrics_server_replicas     = 2
+prometheus_enabled = true
+prometheus_helm_version = "94.6.0"
 ```
 
-<a id="talos-ccm"></a>
-### Talos CCM
-
-Talos CCM автоматически одобряет serving CSR kubelet через контроллер `node-csr-approval`. Контроллер `cloud-node` отключён. При включённом CCM сертификаты kubelet выдаются CA Kubernetes, а Metrics Server проверяет их TLS-сертификаты.
-
-```bash
-kubectl -n kube-system get pods -l app.kubernetes.io/name=talos-cloud-controller-manager -o wide
-kubectl get csr
-kubectl -n kube-system get lease cloud-controller-manager-talos
-```
-
-Serving CSR kubelet должны получить статус `Approved,Issued`.
-
-<a id="metrics-server"></a>
-### Metrics Server
-
-Metrics Server предоставляет метрики ресурсов для `kubectl top` и автомасштабирования по ресурсам. Без Talos CCM используется `--kubelet-insecure-tls` для совместимости с самоподписанными сертификатами kubelet.
-
-```bash
-kubectl -n kube-system get pods -l app.kubernetes.io/name=metrics-server -o wide
-kubectl get apiservice v1beta1.metrics.k8s.io
-kubectl top nodes
-kubectl top pods -A
-```
-
-Оба дополнения используют preferred pod anti-affinity, которая не гарантирует размещение реплик на разных узлах. Отключение дополнения удаляет его inline-манифест из конфигурации; существующие ресурсы Kubernetes могут потребовать явного удаления.
-
-<a id="kubelet-tls-verification"></a>
-### Проверка TLS kubelet
-
-При включённом CCM проверьте сертификаты относительно CA Kubernetes:
-
-```bash
-kubectl config view --raw --minify --flatten -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > kubernetes-ca.crt
-for ip in 192.168.43.{10..15}; do echo "=== $ip ==="; openssl s_client -connect "$ip:10250" -CAfile kubernetes-ca.crt -verify_ip "$ip" -verify_return_error </dev/null 2>&1 | grep -Ei 'verification|verify return code|verify error'; done
-```
-
-Замените список IP на адреса своих узлов. Ожидаемый результат — `Verify return code: 0 (ok)`. После добавления узлов проверьте их CSR, сертификаты и метрики.
+Проверьте план и выполните apply. Дополнительные параметры чарта задаются через `prometheus_helm_values`. Grafana по умолчанию отключена. Подробнее: [Prometheus](../../addons/prometheus/README.ru.md).
 
 <a id="lifecycle-configuration"></a>
 ## Настройка жизненного цикла
@@ -169,6 +140,18 @@ for ip in 192.168.43.{10..15}; do echo "=== $ip ==="; openssl s_client -connect 
 Значение `node_drain_delete_emptydir_data_guard = false` разрешает drain удалять локальные данные `emptyDir`. Эти данные теряются безвозвратно. При обычном scale-in ограничения PodDisruptionBudget продолжают действовать.
 
 Применяйте изменения защитных параметров отдельно до удаления узлов: destroy-time hooks используют конфигурацию, сохранённую в Terraform state.
+
+<a id="initial-deployment-rebalance"></a>
+## Начальное перераспределение Deployment
+
+После bootstrap, синхронизации манифестов и установки Prometheus (если включён) модуль ожидает Ready всех ожидаемых узлов и последовательно перезапускает Deployment с двумя и более репликами во всех namespace. Каждый rollout должен завершиться до начала следующего; в конце выполняется Talos health. DaemonSet, StatefulSet, Job и static pods не перезапускаются.
+
+| Переменная | По умолчанию | Описание |
+|---|---|---|
+| `rebalance_addons_enabled` | `true` | Включить начальное перераспределение |
+| `rebalance_addons_timeout` | `"300s"` | Тайм-аут каждого ожидания rollout status; положительное число секунд с суффиксом `s` |
+
+Размещение выполняется по принципу best effort и зависит от ограничений планировщика и affinity. Это не постоянная балансировка. Обычный apply и изменение конфигурации аддона не вызывают повторного запуска. Создание или замена ресурса rebalance в существующем кластере может перезапустить и пользовательские Deployment. Ошибка rollout прерывает apply; перед повтором проверьте `kubernetes-rebalance-addons.log`.
 
 <a id="cluster-scaling"></a>
 ## Масштабирование кластера
@@ -258,6 +241,8 @@ terraform apply
 При полном удалении обычный drain workloads пропускается и разрешается выключение последнего участника etcd. Не отключайте защиту для обычного масштабирования или целевого удаления ресурсов. Передать переменную только при destroy недостаточно: сначала изменение защиты необходимо применить к state.
 
 Убедитесь, что `terraform state list` пуст и VM кластера отсутствуют в vCenter. Перед развёртыванием нового кластера верните `cluster_destroy_guard = true`.
+
+Если vSphere provider 2.12.0 возвращает ошибку `Powered off` при удалении VM, сохраните журналы, проверьте состояние VM и Terraform state, затем повторно проверьте план полного удаления. Не включайте VM вручную и не удаляйте записи state для обхода ошибки.
 
 <a id="useful-commands"></a>
 ## Полезные команды

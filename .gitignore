@@ -49,3 +49,13 @@ Thumbs.db
 
 # Console logs
 *.log
+
+# Terraform module lock file
+/.terraform.lock.hcl
+
+# Local backend configuration
+backend.hcl
+!backend.hcl.example
+
+# Terraform saved plans
+*.plan
