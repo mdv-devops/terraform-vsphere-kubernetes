@@ -51,12 +51,14 @@ chmod 600 "$TALOSCONFIG_FILE"
 unset TALOSCONFIG_CONTENT
 
 if command -v cygpath >/dev/null 2>&1; then
-  export TALOSCONFIG="$(cygpath -w "$TALOSCONFIG_FILE")"
-  export KUBECONFIG="$(cygpath -w "$KUBECONFIG_FILE")"
+  TALOSCONFIG="$(cygpath -w "$TALOSCONFIG_FILE")"
+  KUBECONFIG="$(cygpath -w "$KUBECONFIG_FILE")"
 else
-  export TALOSCONFIG="$TALOSCONFIG_FILE"
-  export KUBECONFIG="$KUBECONFIG_FILE"
+  TALOSCONFIG="$TALOSCONFIG_FILE"
+  KUBECONFIG="$KUBECONFIG_FILE"
 fi
+
+export TALOSCONFIG KUBECONFIG
 
 for tool in talosctl kubectl sed awk tr seq timeout sort grep tail paste; do
   command -v "$tool" >/dev/null || {
@@ -179,8 +181,8 @@ wait_for_expected_nodes() {
 check_cluster_health() {
   local cp_csv worker_csv
 
-  cp_csv="$(printf '%s\n' $CONTROL_PLANES | paste -sd, -)"
-  worker_csv="$(printf '%s\n' $WORKERS | paste -sd, -)"
+  cp_csv="$${CONTROL_PLANES// /,}"
+  worker_csv="$${WORKERS// /,}"
 
   echo "Checking Talos cluster health..."
 
@@ -258,8 +260,11 @@ echo "Workers: $WORKERS"
 # Wait for API and expected nodes
 # --------------------------------------------------
 
+# shellcheck source=scripts/detect_cluster_state.sh
 source "$DETECT_SCRIPT"
-if ! CLUSTER_STATE=$(detect_cluster_state $CONTROL_PLANES); then
+IFS=' ' read -r -a control_plane_nodes <<< "$CONTROL_PLANES"
+
+if ! CLUSTER_STATE=$(detect_cluster_state "$${control_plane_nodes[@]}"); then
   echo "ERROR: Cluster state unknown" >&2
   exit 1
 fi

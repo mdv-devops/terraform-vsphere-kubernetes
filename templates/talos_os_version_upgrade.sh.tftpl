@@ -33,12 +33,14 @@ chmod 600 "$TALOSCONFIG_FILE"
 unset TALOSCONFIG_CONTENT
 
 if command -v cygpath >/dev/null 2>&1; then
-  export TALOSCONFIG="$(cygpath -w "$TALOSCONFIG_FILE")"
-  export KUBECONFIG="$(cygpath -w "$KUBECONFIG_FILE")"
+  TALOSCONFIG="$(cygpath -w "$TALOSCONFIG_FILE")"
+  KUBECONFIG="$(cygpath -w "$KUBECONFIG_FILE")"
 else
-  export TALOSCONFIG="$TALOSCONFIG_FILE"
-  export KUBECONFIG="$KUBECONFIG_FILE"
+  TALOSCONFIG="$TALOSCONFIG_FILE"
+  KUBECONFIG="$KUBECONFIG_FILE"
 fi
+
+export TALOSCONFIG KUBECONFIG
 
 for tool in talosctl kubectl sort awk seq timeout grep paste; do
   command -v "$tool" >/dev/null || {
@@ -276,8 +278,8 @@ check_health() {
   echo "Checking cluster health..."
 
   local cp_csv worker_csv health_log rc
-  cp_csv="$(printf '%s\n' $CONTROL_PLANES | paste -sd, -)"
-  worker_csv="$(printf '%s\n' $WORKERS | paste -sd, -)"
+  cp_csv="$${CONTROL_PLANES// /,}"
+  worker_csv="$${WORKERS// /,}"
   health_log="$TEMP_DIR/health.log"
 
   if talos --endpoints "$endpoints" --nodes "$health_node" health --control-plane-nodes "$cp_csv" --worker-nodes "$worker_csv" --wait-timeout 10m > "$health_log" 2>&1; then
@@ -333,6 +335,7 @@ upgrade_node() {
   printf 'SUCCESS: %s is running %s (duration: %dm%02ds)\n' "$node" "$TARGET_VERSION" "$((elapsed / 60))" "$((elapsed % 60))"
 }
 
+# shellcheck source=scripts/detect_cluster_state.sh
 source "$DETECT_SCRIPT"
 
 case "$UPGRADE_PHASE" in
@@ -340,7 +343,9 @@ case "$UPGRADE_PHASE" in
   *) echo "ERROR: Invalid upgrade phase: $UPGRADE_PHASE" >&2; exit 1 ;;
 esac
 
-if ! CLUSTER_STATE=$(detect_cluster_state $CONTROL_PLANES); then
+IFS=' ' read -r -a control_plane_nodes <<< "$CONTROL_PLANES"
+
+if ! CLUSTER_STATE=$(detect_cluster_state "$${control_plane_nodes[@]}"); then
   echo "ERROR: Unable to determine cluster state" >&2
   exit 1
 fi
