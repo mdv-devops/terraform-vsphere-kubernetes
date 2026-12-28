@@ -2,7 +2,7 @@ terraform {
   required_version = ">= 1.16.0"
 }
 locals {
-  templates_dir = "${path.module}/../../templates"
+  templates_dir = "${path.module}/../../../templates"
 
   control_plane_ips = [
     "192.0.2.10",
@@ -26,7 +26,7 @@ locals {
   endpoint           = local.control_plane_ips[0]
   talos_version      = "v1.14.6"
   kubernetes_version = "1.37.0"
-  detect_script_path = abspath("${path.module}/../../scripts/detect_cluster_state.sh")
+  detect_script_path = abspath("${path.module}/../../../scripts/detect_cluster_state.sh")
 
   talos_upgrade_params = {
     endpoints          = join(",", local.control_plane_ips)

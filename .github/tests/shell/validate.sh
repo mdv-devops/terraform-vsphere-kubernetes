@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 
 TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-MODULE_DIR="$(cd "$TEST_DIR/../.." && pwd -P)"
+MODULE_DIR="$(cd "$TEST_DIR/../../.." && pwd -P)"
 TEMP_DIR="$(mktemp -d)"
 
 trap 'rm -rf "$TEMP_DIR"' EXIT
