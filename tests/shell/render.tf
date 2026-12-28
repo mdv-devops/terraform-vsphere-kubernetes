@@ -1,4 +1,6 @@
-
+terraform {
+  required_version = ">= 1.16.0"
+}
 locals {
   templates_dir = "${path.module}/../../templates"
 
@@ -109,6 +111,8 @@ locals {
     )
   }
 
+  # Consumed by validate.sh through terraform console.
+  # tflint-ignore: terraform_unused_declarations
   encoded_scripts = {
     for name, content in local.rendered_scripts :
     name => base64encode(replace(content, "\r\n", "\n"))
