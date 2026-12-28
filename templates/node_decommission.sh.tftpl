@@ -289,8 +289,8 @@ check_etcd_before_leave() {
 fail() { log "ERROR: $*"; exit 1; }
 JOURNAL="$PWD/.terraform/decommission-$JOURNAL_ID-$CLUSTER_NAME-$NODE_NAME-$NODE_IP-$VM_ID.members"
 verify_survivors() {
-    local expected="$1" endpoint actual id name ip learner
-    while read -r id name ip learner; do
+    local expected="$1" endpoint actual id _name ip learner
+    while read -r id _name ip learner; do
         [[ -n "$id" && "$learner" == false && "$ip" != "$NODE_IP" ]] || return 1
         actual="$(get_etcd_members "$ip")" || return 1
         actual="$(printf '%s\n' "$actual" | sort)"

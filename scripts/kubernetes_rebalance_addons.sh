@@ -28,12 +28,14 @@ chmod 600 "$TEMP_DIR/kubeconfig" "$TEMP_DIR/talosconfig"
 unset KUBECONFIG_CONTENT TALOSCONFIG_CONTENT
 
 if command -v cygpath >/dev/null 2>&1; then
-  export KUBECONFIG=$(cygpath -w "$TEMP_DIR/kubeconfig")
-  export TALOSCONFIG=$(cygpath -w "$TEMP_DIR/talosconfig")
+  KUBECONFIG=$(cygpath -w "$TEMP_DIR/kubeconfig")
+  TALOSCONFIG=$(cygpath -w "$TEMP_DIR/talosconfig")
 else
-  export KUBECONFIG="$TEMP_DIR/kubeconfig"
-  export TALOSCONFIG="$TEMP_DIR/talosconfig"
+  KUBECONFIG="$TEMP_DIR/kubeconfig"
+  TALOSCONFIG="$TEMP_DIR/talosconfig"
 fi
+
+export KUBECONFIG TALOSCONFIG
 
 run_checked() {
   local rc
