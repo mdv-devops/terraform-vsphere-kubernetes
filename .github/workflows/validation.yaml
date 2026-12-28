@@ -46,7 +46,9 @@ jobs:
           rm -f gitleaks
 
       - name: Terraform Format
-        run: terraform fmt -check -recursive -diff
+        run: |
+          terraform fmt -check -recursive -diff
+          terraform fmt -check -diff .github/tests/shell
 
       - name: Terraform Init
         run: terraform init -backend=false -input=false
@@ -55,7 +57,9 @@ jobs:
         run: terraform validate
 
       - name: TFLint
-        run: tflint --recursive
+        run: |
+          tflint --recursive
+          tflint --chdir=.github/tests/shell
 
       - name: Shell Validation
         run: bash .github/tests/shell/validate.sh
