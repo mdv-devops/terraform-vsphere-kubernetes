@@ -26,6 +26,7 @@ Terraform module for deploying and managing Talos Linux Kubernetes clusters on V
 - Configurable VM resources, CPU Hot Add and Memory Hot Add.
 - Flannel or Cilium CNI with protection against changes after deployment.
 - Gateway API CRDs, integrated addons and initial Deployment rebalance.
+- Scheduled etcd backups to S3-compatible storage.
 - Generated kubeconfig and talosconfig outputs.
 
 ## Requirements
@@ -131,6 +132,7 @@ See the [deployment guide](examples/ha-cluster/README.md#deployment) for details
 | [Cilium](addons/cilium/README.md) | When `cni = "cilium"` |
 | [Gateway API](addons/gateway-api/README.md) | Always |
 | [Prometheus](addons/prometheus/README.md) | `false` |
+| [etcd-backup](addons/etcd-backup/README.md) | `false` |
 
 Most addons are managed through Talos manifests. Prometheus is installed as a separate Terraform Helm release after prerequisite reconciliation. Prometheus Operator CRDs are managed separately and enabled by default.
 
@@ -160,5 +162,6 @@ Review every Terraform plan before applying changes. Full cluster destruction re
 - Use a secured state backend and provide credentials through environment variables or a secrets manager.
 - Never commit local variable files, state, plans, kubeconfig, talosconfig or lifecycle artifacts.
 - Use verified vCenter TLS certificates in production.
+- Protect S3 credentials and etcd snapshots, which may contain sensitive data. S3 credentials are stored in Terraform state and Talos configuration.
 
 Sensitive Terraform values are not encrypted merely by being marked sensitive.

@@ -28,6 +28,7 @@ Terraform-модуль для развёртывания и управления
 - Настраиваемые ресурсы VM, CPU Hot Add и Memory Hot Add.
 - Flannel или Cilium CNI с защитой от смены после развёртывания.
 - Gateway API CRD, интегрированные дополнения и начальное перераспределение Deployment.
+- Плановое резервное копирование etcd в S3-совместимое хранилище.
 - Вывод сгенерированных kubeconfig и talosconfig.
 
 <a id="requirements"></a>
@@ -137,6 +138,7 @@ kubectl --kubeconfig kubeconfig get nodes
 | [Cilium](addons/cilium/README.ru.md) | При `cni = "cilium"` |
 | [Gateway API](addons/gateway-api/README.ru.md) | Всегда |
 | [Prometheus](addons/prometheus/README.ru.md) | `false` |
+| [etcd-backup](addons/etcd-backup/README.ru.md) | `false` |
 
 Большинство дополнений управляется через манифесты Talos. Prometheus устанавливается отдельным Terraform Helm release после синхронизации необходимых ресурсов. CRD Prometheus Operator управляются отдельно и по умолчанию включены.
 
@@ -169,5 +171,6 @@ kubectl --kubeconfig kubeconfig get nodes
 - Используйте защищённый backend для state и передавайте учётные данные через переменные окружения или менеджер секретов.
 - Не добавляйте в Git локальные файлы переменных, state, планы, kubeconfig, talosconfig и служебные файлы lifecycle.
 - В production используйте проверяемые TLS-сертификаты vCenter.
+- Защищайте S3 credentials и snapshot etcd: они могут содержать конфиденциальные данные. Учётные данные S3 сохраняются в Terraform state и конфигурации Talos.
 
 Пометка значений Terraform как sensitive сама по себе не шифрует их.

@@ -478,3 +478,59 @@ variable "prometheus_operator_crds_version" {
   type        = string
   default     = "v0.95.2"
 }
+
+#=============== etcd Backup ===============
+
+variable "etcd_backup_enabled" {
+  description = "Enable scheduled etcd backups to S3-compatible storage."
+  type        = bool
+  default     = false
+
+  validation {
+    condition = !var.etcd_backup_enabled || alltrue([
+      try(trimspace(var.etcd_backup_s3_endpoint) != "", false),
+      try(trimspace(var.etcd_backup_s3_bucket) != "", false),
+      try(trimspace(var.etcd_backup_s3_access_key) != "", false),
+      try(trimspace(var.etcd_backup_s3_secret_key) != "", false)
+    ])
+    error_message = "etcd backup requires an S3 endpoint, bucket, access key and secret key."
+  }
+}
+
+variable "etcd_backup_schedule" {
+  description = "Cron schedule for etcd backups in UTC."
+  type        = string
+  default     = "0 1 * * *"
+}
+
+variable "etcd_backup_s3_endpoint" {
+  description = "S3-compatible storage API endpoint."
+  type        = string
+  default     = null
+}
+
+variable "etcd_backup_s3_bucket" {
+  description = "S3 bucket for etcd backups."
+  type        = string
+  default     = null
+}
+
+variable "etcd_backup_s3_region" {
+  description = "S3 region for etcd backups."
+  type        = string
+  default     = "us-east-1"
+}
+
+variable "etcd_backup_s3_access_key" {
+  description = "S3 access key for etcd backups."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "etcd_backup_s3_secret_key" {
+  description = "S3 secret key for etcd backups."
+  type        = string
+  default     = null
+  sensitive   = true
+}

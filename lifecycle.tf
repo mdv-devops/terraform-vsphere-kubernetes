@@ -205,6 +205,7 @@ resource "terraform_data" "sync_manifests" {
       cilium                   = module.cilium.config_patches
       prometheus_operator_crds = local.prometheus_operator_crds_config_patches
       prometheus               = module.prometheus.config_patches
+      etcd_backup              = module.etcd_backup.config_patches
       cni                      = var.cni
       flannel                  = var.flannel_backend_port
     })))
