@@ -95,13 +95,15 @@ locals {
           apiVersion = "v1alpha1"
           kind       = "KubeTalosAPIAccessConfig"
 
-          allowedRoles = [
-            "os:reader"
-          ]
+          allowedRoles = concat(
+            ["os:reader"],
+            var.etcd_backup_enabled ? ["os:etcd:backup"] : []
+          )
 
-          allowedKubernetesNamespaces = [
-            "kube-system"
-          ]
+          allowedKubernetesNamespaces = concat(
+            ["kube-system"],
+            var.etcd_backup_enabled ? ["etcd-backup"] : []
+          )
         })
       ] : [],
 
@@ -168,7 +170,8 @@ data "talos_machine_configuration" "this" {
       module.cert_manager.config_patches,
       module.metallb.config_patches,
       local.prometheus_operator_crds_config_patches,
-      module.prometheus.config_patches
+      module.prometheus.config_patches,
+      module.etcd_backup.config_patches
     ) : []
   )
 }

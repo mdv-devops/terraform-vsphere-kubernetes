@@ -367,3 +367,42 @@ variable "prometheus_helm_values" {
   type    = any
   default = {}
 }
+
+#========== etcd Backup ==========
+
+variable "etcd_backup_enabled" {
+  type    = bool
+  default = false
+}
+
+variable "etcd_backup_schedule" {
+  type    = string
+  default = "0 1 * * *"
+}
+
+variable "etcd_backup_s3_endpoint" {
+  type    = string
+  default = null
+}
+
+variable "etcd_backup_s3_bucket" {
+  type    = string
+  default = null
+}
+
+variable "etcd_backup_s3_region" {
+  type    = string
+  default = "us-east-1"
+}
+
+variable "etcd_backup_s3_access_key" {
+  type      = string
+  default   = null
+  sensitive = true
+}
+
+variable "etcd_backup_s3_secret_key" {
+  type      = string
+  default   = null
+  sensitive = true
+}

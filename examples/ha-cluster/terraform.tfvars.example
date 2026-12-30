@@ -281,16 +281,48 @@ prometheus_helm_values = {
   }
 }
 
+# =============================================================================
+# etcd Backup
+# =============================================================================
+
+etcd_backup_enabled   = false
+etcd_backup_schedule  = "0 1 * * *"
+
+# S3-compatible storage configuration.
+# Required when etcd backup is enabled.
+#
+# etcd_backup_s3_endpoint   = "https://s3.example.com"
+# etcd_backup_s3_bucket     = "etcd-backups"
+# etcd_backup_s3_region     = "us-east-1"
+# etcd_backup_s3_access_key = "s3_access_key"
+# etcd_backup_s3_secret_key = "s3_secret_key"
+#
+# Backups are stored under the cluster name prefix.
+# The control-plane VIP is used when configured.
+# Otherwise, the first control-plane node is used.
+#
+# S3 credentials are stored in Terraform state and Talos machine configuration.
+# Protect state files and never commit real credentials to Git.
+
+# =============================================================================
 # Initial addon rebalance
+# =============================================================================
+
 rebalance_addons_enabled = true
 rebalance_addons_timeout = "300s"
 
+# =============================================================================
 # NTP
+# =============================================================================
+
 ntp_servers = [
   "ntp_servers_ips"
 ]
 
+# =============================================================================
 # Bash interpreter (default: "bash").
+# =============================================================================
+
 # Override if a specific Bash executable is required.
 #
 # Linux:

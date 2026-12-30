@@ -74,6 +74,15 @@ module "kubernetes" {
   prometheus_helm_version = var.prometheus_helm_version
   prometheus_helm_values  = var.prometheus_helm_values
 
+  # etcd Backup
+  etcd_backup_enabled       = var.etcd_backup_enabled
+  etcd_backup_schedule      = var.etcd_backup_schedule
+  etcd_backup_s3_endpoint   = var.etcd_backup_s3_endpoint
+  etcd_backup_s3_bucket     = var.etcd_backup_s3_bucket
+  etcd_backup_s3_region     = var.etcd_backup_s3_region
+  etcd_backup_s3_access_key = var.etcd_backup_s3_access_key
+  etcd_backup_s3_secret_key = var.etcd_backup_s3_secret_key
+
   # Initial addon rebalance
   rebalance_addons_enabled = var.rebalance_addons_enabled
   rebalance_addons_timeout = var.rebalance_addons_timeout
