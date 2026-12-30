@@ -8,12 +8,13 @@ module "kubernetes" {
 
   bash_interpreter = var.bash_interpreter
 
-  vsphere_datacenter    = var.vsphere_datacenter
-  vsphere_datastore     = var.vsphere_datastore
-  vsphere_network       = var.vsphere_network
-  vsphere_resource_pool = var.vsphere_resource_pool
-  vsphere_folder        = var.vsphere_folder
-  talos_template_name   = var.talos_template_name
+  vsphere_datacenter      = var.vsphere_datacenter
+  vsphere_compute_cluster = var.vsphere_compute_cluster
+  vsphere_datastore       = var.vsphere_datastore
+  vsphere_network         = var.vsphere_network
+  vsphere_resource_pool   = var.vsphere_resource_pool
+  vsphere_folder          = var.vsphere_folder
+  talos_template_name     = var.talos_template_name
 
   cluster_name       = var.cluster_name
   control_plane_vip  = var.control_plane_vip
@@ -26,6 +27,10 @@ module "kubernetes" {
   # Node pools
   control_plane_nodepools = var.control_plane_nodepools
   worker_nodepools        = var.worker_nodepools
+
+  # Node anti-affinity
+  control_plane_anti_affinity = var.control_plane_anti_affinity
+  worker_anti_affinity        = var.worker_anti_affinity
 
   # Destroy cluster
   cluster_destroy_guard                 = var.cluster_destroy_guard

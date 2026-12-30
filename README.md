@@ -24,6 +24,7 @@ Terraform module for deploying and managing Talos Linux Kubernetes clusters on V
 - Guarded full cluster destruction.
 - Static networking, Kubernetes API VIP and configurable primary-interface IPv6.
 - Configurable VM resources, CPU Hot Add and Memory Hot Add.
+- Optional node anti-affinity across ESXi hosts using vSphere DRS.
 - Flannel or Cilium CNI with protection against changes after deployment.
 - Gateway API CRDs, integrated addons and initial Deployment rebalance.
 - Scheduled etcd backups to S3-compatible storage.
@@ -34,6 +35,8 @@ Terraform module for deploying and managing Talos Linux Kubernetes clusters on V
 - Terraform >= 1.16.0.
 - VMware vSphere with an existing Talos VM template, datacenter, datastore, network, resource pool and VM folder.
 - Network access to vCenter, Talos nodes, the Kubernetes API and the required provider and addon repositories.
+
+Node anti-affinity additionally requires a DRS-enabled vSphere compute cluster and permissions to manage its VM anti-affinity rules.
 
 ### Local tools
 
@@ -142,10 +145,41 @@ With Cilium selected, the module can bootstrap a Gateway with a dedicated VIP us
 
 - [Nodepools](examples/ha-cluster/README.md#nodepools)
 - [Networking](examples/ha-cluster/README.md#networking)
+- [Node anti-affinity](#node-anti-affinity)
 - [Kubernetes addons](examples/ha-cluster/README.md#kubernetes-addons)
 - [Lifecycle configuration](examples/ha-cluster/README.md#lifecycle-configuration)
 
 See [variables.tf](variables.tf) for all module inputs and [outputs.tf](outputs.tf) for outputs.
+
+### Node anti-affinity
+
+The module can create native vSphere DRS VM anti-affinity rules to distribute Kubernetes nodes across ESXi hosts. Control-plane and worker nodes are managed independently, with one rule per node type across all corresponding nodepools.
+
+| Variable | Default | Description |
+|---|---|---|
+| `vsphere_compute_cluster` | `null` | Compute cluster name or inventory path; required when at least one anti-affinity rule is created. |
+| `control_plane_anti_affinity` | `"disabled"` | Anti-affinity policy for control-plane nodes. |
+| `worker_anti_affinity` | `"disabled"` | Anti-affinity policy for worker nodes. |
+
+| Policy | Behavior |
+|---|---|
+| `disabled` | No rule is managed for this node type. |
+| `preferred` | DRS attempts to separate VMs whenever possible; placement may violate the rule when necessary. |
+| `required` | Mandatory separation; insufficient eligible hosts may prevent VM placement, migration or recovery operations. |
+
+Example configuration:
+
+```hcl
+vsphere_compute_cluster     = "compute-cluster"
+control_plane_anti_affinity = "preferred"
+worker_anti_affinity        = "preferred"
+```
+
+Rules are created only when the corresponding node type has at least two VMs and its policy is not `disabled`. Terraform derives rule membership from the managed VM IDs. Scaling down to one node removes the corresponding rule; scaling back up recreates it. Existing unrelated DRS rules are not managed by the module.
+
+The module does not enable DRS or pin VMs to specific hosts. Actual placement and automatic migration depend on DRS configuration, available resources and other placement constraints. Separate rules do not prevent a control-plane VM and a worker VM from sharing a host.
+
+The module defaults to `disabled` for backward compatibility. The HA example uses `preferred`; set both policies to `disabled` if DRS is unavailable. Before using `required`, ensure sufficient eligible hosts for each node type, including during maintenance and host failures. The `preferred` mode was tested on an existing cluster, including scaling down and back up; `required` and in-place rule membership updates were not separately tested.
 
 ## Cluster management
 

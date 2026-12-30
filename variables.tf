@@ -16,6 +16,12 @@ variable "vsphere_folder" {
   type = string
 }
 
+variable "vsphere_compute_cluster" {
+  description = "Name or inventory path of the vSphere compute cluster."
+  type        = string
+  default     = null
+}
+
 #=============== Cluster ===============
 
 variable "kubernetes_version" {
@@ -109,6 +115,30 @@ variable "ipv6_enabled" {
   description = "Enable IPv6 networking on Talos nodes."
   type        = bool
   default     = true
+}
+
+variable "control_plane_anti_affinity" {
+  description = "VM anti-affinity policy for control plane nodes."
+  type        = string
+  default     = "disabled"
+  nullable    = false
+
+  validation {
+    condition     = contains(["disabled", "preferred", "required"], var.control_plane_anti_affinity)
+    error_message = "control_plane_anti_affinity must be disabled, preferred, or required."
+  }
+}
+
+variable "worker_anti_affinity" {
+  description = "VM anti-affinity policy for worker nodes."
+  type        = string
+  default     = "disabled"
+  nullable    = false
+
+  validation {
+    condition     = contains(["disabled", "preferred", "required"], var.worker_anti_affinity)
+    error_message = "worker_anti_affinity must be disabled, preferred, or required."
+  }
 }
 
 #=============== Delete cluster ===============
