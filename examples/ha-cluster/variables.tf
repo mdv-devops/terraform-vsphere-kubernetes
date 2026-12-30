@@ -26,6 +26,10 @@ variable "vsphere_datacenter" {
   type    = string
   default = ""
 }
+variable "vsphere_compute_cluster" {
+  type    = string
+  default = null
+}
 variable "vsphere_datastore" {
   type    = string
   default = ""
@@ -96,6 +100,17 @@ variable "worker_nodepools" {
       dns        = list(string)
     }))
   }))
+}
+variable "control_plane_anti_affinity" {
+  type     = string
+  default  = "disabled"
+  nullable = false
+}
+
+variable "worker_anti_affinity" {
+  type     = string
+  default  = "disabled"
+  nullable = false
 }
 variable "ntp_servers" {
   type = list(string)

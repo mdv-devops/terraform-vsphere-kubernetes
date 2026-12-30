@@ -26,6 +26,7 @@ Terraform-модуль для развёртывания и управления
 - Защищённое полное удаление кластера.
 - Статическая сеть, VIP Kubernetes API и настройка IPv6 основного интерфейса.
 - Настраиваемые ресурсы VM, CPU Hot Add и Memory Hot Add.
+- Опциональное распределение узлов по ESXi-хостам через Node Anti-Affinity в vSphere DRS.
 - Flannel или Cilium CNI с защитой от смены после развёртывания.
 - Gateway API CRD, интегрированные дополнения и начальное перераспределение Deployment.
 - Плановое резервное копирование etcd в S3-совместимое хранилище.
@@ -37,6 +38,8 @@ Terraform-модуль для развёртывания и управления
 - Terraform >= 1.16.0.
 - VMware vSphere с существующим шаблоном Talos VM, datacenter, datastore, сетью, resource pool и папкой VM.
 - Сетевой доступ к vCenter, узлам Talos, Kubernetes API и необходимым репозиториям провайдеров и дополнений.
+
+Для Node Anti-Affinity дополнительно необходим compute cluster vSphere с включённым DRS и права на управление его правилами VM Anti-Affinity.
 
 ### Локальные утилиты
 
@@ -149,10 +152,42 @@ kubectl --kubeconfig kubeconfig get nodes
 
 - [Группы узлов](examples/ha-cluster/README.ru.md#nodepools)
 - [Сеть](examples/ha-cluster/README.ru.md#networking)
+- [Node Anti-Affinity](#node-anti-affinity)
 - [Дополнения Kubernetes](examples/ha-cluster/README.ru.md#kubernetes-addons)
 - [Настройка жизненного цикла](examples/ha-cluster/README.ru.md#lifecycle-configuration)
 
 Все входные параметры модуля описаны в [variables.tf](variables.tf), выходные — в [outputs.tf](outputs.tf).
+
+<a id="node-anti-affinity"></a>
+### Node Anti-Affinity
+
+Модуль может создавать штатные правила VM Anti-Affinity в vSphere DRS для распределения узлов Kubernetes по ESXi-хостам. Правила для control-plane и worker управляются независимо: по одному правилу на каждый тип узлов, объединяющему все соответствующие nodepool.
+
+| Переменная | По умолчанию | Описание |
+|---|---|---|
+| `vsphere_compute_cluster` | `null` | Имя или путь в инвентаре compute cluster; обязателен при создании хотя бы одного правила Anti-Affinity. |
+| `control_plane_anti_affinity` | `"disabled"` | Политика Anti-Affinity для control-plane. |
+| `worker_anti_affinity` | `"disabled"` | Политика Anti-Affinity для worker. |
+
+| Политика | Поведение |
+|---|---|
+| `disabled` | Правило для данного типа узлов не создаётся. |
+| `preferred` | DRS по возможности размещает VM на разных хостах; при необходимости допускается нарушение правила. |
+| `required` | Обязательное разделение VM; недостаток подходящих хостов может препятствовать размещению, миграции или восстановлению VM. |
+
+Пример конфигурации:
+
+```hcl
+vsphere_compute_cluster     = "compute-cluster"
+control_plane_anti_affinity = "preferred"
+worker_anti_affinity        = "preferred"
+```
+
+Правило создаётся только при наличии не менее двух VM соответствующего типа и политике, отличной от `disabled`. Terraform формирует состав правил на основе ID управляемых VM. При уменьшении количества узлов до одного соответствующее правило удаляется, а при обратном масштабировании создаётся заново. Сторонние правила DRS не управляются модулем.
+
+Модуль не включает DRS и не привязывает VM к конкретным хостам. Фактическое размещение и автоматическая миграция зависят от настроек DRS, доступных ресурсов и других ограничений размещения. Независимые правила не запрещают размещение control-plane и worker на одном хосте.
+
+Для обратной совместимости в модуле по умолчанию используется `disabled`. В HA-примере используется `preferred`; если DRS недоступен, установите обе политики в `disabled`. Перед использованием `required` убедитесь в наличии достаточного количества подходящих хостов для каждого типа узлов, в том числе при обслуживании и отказах хостов. Режим `preferred` проверен на существующем кластере, включая уменьшение и обратное увеличение количества узлов; режим `required` и обновление состава существующего правила in-place отдельно не тестировались.
 
 <a id="cluster-management"></a>
 ## Управление кластером

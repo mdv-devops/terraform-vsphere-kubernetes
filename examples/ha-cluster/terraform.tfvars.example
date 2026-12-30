@@ -1,13 +1,14 @@
 # VMware vSphere
-vsphere_user          = "administrator@vsphere.local"
-vsphere_password      = "adminPassword"
-vsphere_server        = "vcenter.example.local"
-vsphere_datacenter    = "datacenter"
-vsphere_datastore     = "datastore"
-vsphere_network       = "network"
-vsphere_resource_pool = "resource-pool"
-vsphere_folder        = "DevOps"
-talos_template_name   = "talos-template"
+vsphere_user            = "administrator@vsphere.local"
+vsphere_password        = "adminPassword"
+vsphere_server          = "vcenter.example.local"
+vsphere_datacenter      = "datacenter"
+vsphere_datastore       = "datastore"
+vsphere_compute_cluster = "compute-cluster"
+vsphere_network         = "network"
+vsphere_resource_pool   = "resource-pool"
+vsphere_folder          = "DevOps"
+talos_template_name     = "talos-template"
 
 # Talos Kubernetes
 cluster_name       = "talos-kubernetes"
@@ -22,6 +23,23 @@ kubernetes_version = "v1.37.0"
 # This setting does not configure Kubernetes dual-stack networking.
 
 ipv6_enabled = true
+
+# =============================================================================
+# Node Anti-Affinity
+# =============================================================================
+
+# Distribute virtual machines across different ESXi hosts using vSphere DRS.
+#
+# disabled  - Do not create an anti-affinity rule.
+# preferred - Distribute nodes across hosts whenever possible.
+# required  - Strictly enforce separation across hosts.
+#
+# Rules are managed independently for control plane and worker nodes.
+# Each rule requires at least two nodes of the corresponding type.
+# Strict rules may prevent VM operations when insufficient hosts are available.
+
+control_plane_anti_affinity = "preferred"
+worker_anti_affinity        = "preferred"
 
 # =============================================================================
 # Control Plane Node Pools
